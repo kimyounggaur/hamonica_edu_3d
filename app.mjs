@@ -167,6 +167,9 @@ function render(state) {
   slider.value = String(transparency)
   slider.setAttribute('aria-valuetext', `${transparency}%`)
   sliderValue.value = `${transparency}%`
+  setText(node('transparency-menu-value'), `${transparency}%`)
+  setText(node('position-menu-value'), ready && position ? position.label.replace('관찰 위치 ', '') : '선택')
+  setText(node('breath-menu-value'), ready && position && BREATHS[breath] ? BREATHS[breath].label.split(' · ')[0] : '선택')
   setText(positionLabel, !ready ? '모델 준비 후 관찰 가능' : position ?
     `${position.label} · 입술 접촉` : '살펴볼 위치를 선택하세요.')
   const instruction = BREATHS[breath]
@@ -212,6 +215,23 @@ function turnWithKeys(event) {
   event.preventDefault()
   viewer?.turn(...turns[event.key])
 }
+const menus = [...document.querySelectorAll('.header-menu')]
+for (const menu of menus) {
+  listen(menu, 'toggle', () => {
+    if (menu.open) for (const other of menus) if (other !== menu) other.open = false
+  })
+}
+listen(document, 'click', event => {
+  if (!event.target.closest('.header-menu')) for (const menu of menus) menu.open = false
+})
+listen(document, 'keydown', event => {
+  if (event.key !== 'Escape') return
+  const current = menus.find(menu => menu.open)
+  if (current) {
+    current.open = false
+    current.querySelector('summary').focus()
+  }
+})
 listen(document.querySelector('.help-link'), 'click', () => { node('guide').open = true })
 listen(document.querySelector('.brand'), 'click', event => {
   event.preventDefault()

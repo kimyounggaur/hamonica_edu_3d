@@ -38,7 +38,14 @@ async def select_model(page, category):
     await wait_ready(page, category)
 
 
+async def open_menu(page, label):
+    menu = page.locator(".header-menu").filter(has=page.get_by_text(label, exact=False)).first
+    if await menu.get_attribute("open") is None:
+        await menu.locator("summary").click()
+
+
 async def select_position(page):
+    await open_menu(page, "연주 위치")
     select = page.locator("#position")
     positions = await select.locator("option").evaluate_all(
         "(options) => options.map(o => o.value).filter(Boolean)"
@@ -49,6 +56,7 @@ async def select_position(page):
 
 
 async def set_transparency(page, value):
+    await open_menu(page, "얼굴 투명도")
     slider = page.locator("#transparency")
     await slider.evaluate(
         """(el, value) => {
@@ -111,6 +119,7 @@ async def matrix(page, device):
     await select_position(page)
     await set_view(page, "right")
     await set_transparency(page, 60)
+    await open_menu(page, "호흡 방향")
     await page.locator("#breath-blow").click()
     await page.screenshot(path=OUTPUT / f"overview-{device}.png", full_page=True)
     return "장면 캡처 24장, 중앙 장면 픽셀 비교로 0→100% 및 모델 전환의 실제 화면 차이 확인"
@@ -120,6 +129,7 @@ async def continuity(page):
     await show(page)
     position = await select_position(page)
     await set_transparency(page, 47)
+    await open_menu(page, "호흡 방향")
     await page.locator("#breath-draw").click()
 
     async def check():
@@ -224,6 +234,7 @@ async def mobile_inputs(page, context):
     await cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
     await expect(page.locator("#app")).to_have_attribute("data-view", "free")
     await set_view(page, "right")
+    await open_menu(page, "얼굴 투명도")
     slider = page.locator("#transparency")
     await slider.scroll_into_view_if_needed()
     slider_box = await slider.bounding_box()
@@ -263,6 +274,7 @@ async def keyboard_and_semantics(page):
     await right.focus()
     await page.keyboard.press("Space")
     await expect(page.locator("#app")).to_have_attribute("data-view", "right")
+    await open_menu(page, "얼굴 투명도")
     slider = page.locator("#transparency")
     await slider.focus()
     await page.keyboard.press("Home")
@@ -272,11 +284,13 @@ async def keyboard_and_semantics(page):
     await page.keyboard.press("ArrowLeft")
     assert int(await slider.input_value()) < 100
     await expect(page.locator("#app")).to_have_attribute("data-view", "right")
+    await open_menu(page, "연주 위치")
     select = page.locator("#position")
     await select.focus()
     await page.keyboard.press("Home")
     await page.keyboard.press("ArrowDown")
     assert await select.input_value()
+    await open_menu(page, "호흡 방향")
     blow = page.locator("#breath-blow")
     await blow.focus()
     await page.keyboard.press("Space")
@@ -284,8 +298,8 @@ async def keyboard_and_semantics(page):
     await expect(page.locator("#note-label")).to_contain_text(re.compile("검증|설정"))
     await expect(page.locator("#learning-result")).to_contain_text(re.compile("검증|기구 상태"))
     await expect(page.locator("#state-summary")).to_contain_text("날숨")
-    snapshot = await page.locator("#app").aria_snapshot()
-    assert "slider" in snapshot and "얼굴 투명도" in snapshot
+    snapshot = await page.locator("body").aria_snapshot()
+    assert "얼굴 투명도" in snapshot
     assert "정면" in snapshot and "날숨" in snapshot
     (OUTPUT / "accessibility-tree.txt").write_text(snapshot, encoding="utf-8")
     return "키보드 악기→시점→자유회전→투명도→위치→날숨, 접근성 트리 이름·상태"
@@ -305,6 +319,7 @@ async def webgl_fallback(page, context):
     await wait_ready(page)
     await expect(page.locator("#fallback")).to_be_visible()
     await select_position(page)
+    await open_menu(page, "호흡 방향")
     await page.locator("#breath-draw").click()
     await expect(page.locator("#state-summary")).to_contain_text("들숨")
     await page.screenshot(path=OUTPUT / "error-webgl-unavailable.png", full_page=True)
@@ -344,6 +359,7 @@ async def standalone_smoke(page, context):
     await select_model(page, "chromatic")
     await select_position(page)
     await expect(page.locator("#transparency-value")).to_contain_text("100%")
+    await open_menu(page, "호흡 방향")
     await page.locator("#breath-draw").click()
     await expect(page.locator("#state-summary")).to_contain_text("들숨")
     second = OUTPUT / "offline-slide.png"

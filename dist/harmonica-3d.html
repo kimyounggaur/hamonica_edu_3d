@@ -34,7 +34,7 @@ button:disabled, select:disabled { cursor: default; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip:focus { position: fixed; z-index: 10; inset: 8px auto auto 8px; padding: 12px 16px; color: #fff; background: var(--violet); border-radius: 8px; }
 .shell { width: min(100% - 48px, 1232px); margin-inline: auto; }
-.topbar { background: var(--paper); border-bottom: 1px solid var(--line); }
+.topbar { position: relative; z-index: 5; background: var(--paper); border-bottom: 1px solid var(--line); }
 .topbar-inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 67px; }
 .brand { display: inline-flex; align-items: center; gap: 11px; color: var(--ink); text-decoration: none; font-weight: 800; font-size: 16px; line-height: 1.1; }
 .brand strong { color: var(--violet); }
@@ -65,8 +65,8 @@ h1 { font-size: clamp(27px, 3.45vw, 43px); line-height: 1.18; font-weight: 850; 
 .categories button[aria-busy="true"] { outline: 1px dashed #7566c6; outline-offset: -3px; }
 .model-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin-left: auto; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 650; line-height: 1.5; word-break: keep-all; }
 .plain-button { background: var(--violet-soft); color: var(--violet); }
-.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 326px); gap: 14px; align-items: start; }
-.viewer-card, .panel, .guide { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 17px; box-shadow: 0 7px 22px #26306507; }
+.workspace { display: block; }
+.viewer-card, .guide { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 17px; box-shadow: 0 7px 22px #26306507; }
 .viewer-card { overflow: hidden; }
 .stage {
   position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: clamp(400px, 39vw, 542px);
@@ -102,8 +102,6 @@ h1 { font-size: clamp(27px, 3.45vw, 43px); line-height: 1.18; font-weight: 850; 
 .view-bar-title small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; font-weight: 600; }
 .presets button { min-width: 55px; border-color: #e2e4ee; background: #f7f8fb; }
 .presets button[aria-pressed="true"] { color: #3927ae; border-color: #a497f3; background: var(--violet-soft); }
-.sidebar { display: grid; gap: 14px; }
-.panel { padding: 17px; }
 .section-heading { display: flex; gap: 8px; align-items: center; margin-bottom: 16px; }
 .section-heading h2 { font-size: 17px; font-weight: 820; letter-spacing: -.025em; }
 .section-number { display: grid; place-items: center; min-width: 28px; height: 26px; border-radius: 8px; color: #3d2caf; background: var(--violet-soft); font-size: 11px; font-weight: 850; font-variant-numeric: tabular-nums; }
@@ -141,8 +139,6 @@ select:disabled { color: var(--muted); background: #f4f5fa; }
 .guide-content h3 { margin-bottom: 5px; font-size: 13px; }
 .guide-content p { color: var(--muted); font-size: 12px; line-height: 1.6; word-break: keep-all; }
 @media (max-width: 820px) {
-  .workspace { grid-template-columns: 1fr; }
-  .sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .stage { min-height: clamp(315px, 60vw, 470px); }
 }
 @media (max-width: 590px) {
@@ -157,7 +153,7 @@ select:disabled { color: var(--muted); background: #f4f5fa; }
   .categories { width: 100%; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px; }
   .categories button { padding-inline: 4px; }
   .model-wrap { width: 100%; margin: 0; padding-inline: 3px; }
-  .sidebar, .guide-content { grid-template-columns: 1fr; }
+  .guide-content { grid-template-columns: 1fr; }
   .stage-top { padding: 12px; }
   .stage-bottom { padding-inline: 12px; }
   .view-bar { flex-wrap: wrap; gap: 6px; padding: 8px; }
@@ -167,6 +163,27 @@ select:disabled { color: var(--muted); background: #f4f5fa; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; }
+}
+
+.header-menus { display: flex; align-items: center; gap: 5px; margin-left: auto; }
+.header-menu { position: relative; }
+.header-menu summary { display: flex; align-items: center; gap: 5px; min-height: 44px; padding: 8px 10px; border: 1px solid transparent; border-radius: 9px; color: #3d4560; font-size: 13px; font-weight: 750; list-style: none; white-space: nowrap; }
+.header-menu summary::-webkit-details-marker { display: none; }
+.header-menu summary:hover, .header-menu[open] summary { color: #3927ae; background: var(--violet-soft); }
+.header-menu summary span { color: #4c3acf; font-size: 12px; }
+.header-menu summary .icon { width: 14px; height: 14px; }
+.header-menu[open] summary .icon { transform: rotate(180deg); }
+.menu-popover { position: absolute; z-index: 10; top: calc(100% + 8px); left: 0; width: 280px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: 0 12px 30px #1a244626; }
+.header-menu-end .menu-popover { left: auto; right: 0; }
+@media (max-width: 900px) {
+  .topbar-inner { position: relative; flex-wrap: wrap; padding-block: 8px; }
+  .header-menus { order: 3; width: 100%; margin-left: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .header-menu { position: static; }
+  .header-menu summary { justify-content: center; padding-inline: 4px; }
+  .menu-popover, .header-menu-end .menu-popover { top: 100%; right: 0; left: auto; width: min(320px, 100%); }
+}
+@media (max-width: 420px) {
+  .header-menus { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; }
 }
 </style>
   <script type="application/json" id="offline-models">{"compact-study":{"id":"compact-study","title":"다이아토닉 형상 시제품","family":"diatonic","fixture":true,"manufacturer":null,"product":null,"key":null,"tuning":null,"geometry":{"width":6.35,"height":0.88,"depth":1.55,"mouthpieceZ":0,"hasSlide":false,"cover":"rounded","unit":"scene"},"holes":[{"id":"hole-a","x":-2.55,"y":0,"width":0.54,"height":0.42,"shape":"rect"},{"id":"hole-b","x":-1.7,"y":0,"width":0.54,"height":0.42,"shape":"rect"},{"id":"hole-c","x":-0.85,"y":0,"width":0.54,"height":0.42,"shape":"rect"},{"id":"hole-d","x":0,"y":0,"width":0.54,"height":0.42,"shape":"rect"},{"id":"hole-e","x":0.85,"y":0,"width":0.54,"height":0.42,"shape":"rect"},{"id":"hole-f","x":1.7,"y":0,"width":0.54,"height":0.42,"shape":"rect"},{"id":"hole-g","x":2.55,"y":0,"width":0.54,"height":0.42,"shape":"rect"}],"positions":[{"id":"demo-a","label":"관찰 위치 A","physicalHoleIds":["hole-a"],"contact":[-2.55,0,0]},{"id":"demo-b","label":"관찰 위치 B","physicalHoleIds":["hole-b"],"contact":[-1.7,0,0]},{"id":"demo-c","label":"관찰 위치 C","physicalHoleIds":["hole-c"],"contact":[-0.85,0,0]},{"id":"demo-d","label":"관찰 위치 D","physicalHoleIds":["hole-d"],"contact":[0,0,0]},{"id":"demo-e","label":"관찰 위치 E","physicalHoleIds":["hole-e"],"contact":[0.85,0,0]},{"id":"demo-f","label":"관찰 위치 F","physicalHoleIds":["hole-f"],"contact":[1.7,0,0]},{"id":"demo-g","label":"관찰 위치 G","physicalHoleIds":["hole-g"],"contact":[2.55,0,0]}],"orientation":{"up":[0,1,0],"mouthpieceNormal":[0,0,1],"viewConvention":"player","numberingRule":null},"mechanisms":[],"noteMappings":[],"verification":{"geometry":"provisional","noteMapping":"unspecified","notation":"unspecified","contactModel":"provisional"},"verificationEvidence":{},"evidence":[],"defaultPositionId":"demo-d"},"slide-study":{"id":"slide-study","title":"크로매틱 형상 시제품","family":"chromatic","fixture":true,"manufacturer":null,"product":null,"key":null,"tuning":null,"geometry":{"width":7.3,"height":1.17,"depth":1.85,"mouthpieceZ":0,"hasSlide":true,"cover":"flat","unit":"scene"},"holes":[{"id":"hole-a","x":-2.92,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-b","x":-2.19,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-c","x":-1.46,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-d","x":-0.73,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-e","x":0,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-f","x":0.73,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-g","x":1.46,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-h","x":2.19,"y":0,"width":0.5,"height":0.55,"shape":"round"},{"id":"hole-i","x":2.92,"y":0,"width":0.5,"height":0.55,"shape":"round"}],"positions":[{"id":"demo-a","label":"관찰 위치 A","physicalHoleIds":["hole-a"],"contact":[-2.92,0,0]},{"id":"demo-b","label":"관찰 위치 B","physicalHoleIds":["hole-b"],"contact":[-2.19,0,0]},{"id":"demo-c","label":"관찰 위치 C","physicalHoleIds":["hole-c"],"contact":[-1.46,0,0]},{"id":"demo-d","label":"관찰 위치 D","physicalHoleIds":["hole-d"],"contact":[-0.73,0,0]},{"id":"demo-e","label":"관찰 위치 E","physicalHoleIds":["hole-e"],"contact":[0,0,0]},{"id":"demo-f","label":"관찰 위치 F","physicalHoleIds":["hole-f"],"contact":[0.73,0,0]},{"id":"demo-g","label":"관찰 위치 G","physicalHoleIds":["hole-g"],"contact":[1.46,0,0]},{"id":"demo-h","label":"관찰 위치 H","physicalHoleIds":["hole-h"],"contact":[2.19,0,0]},{"id":"demo-i","label":"관찰 위치 I","physicalHoleIds":["hole-i"],"contact":[2.92,0,0]}],"orientation":{"up":[0,1,0],"mouthpieceNormal":[0,0,1],"viewConvention":"player","numberingRule":null},"mechanisms":[{"id":"slide","requiredForPitch":true,"states":["released","engaged"]}],"noteMappings":[],"verification":{"geometry":"provisional","noteMapping":"unspecified","notation":"unspecified","contactModel":"provisional"},"verificationEvidence":{},"evidence":[],"defaultPositionId":"demo-e"}}</script>
@@ -340,6 +357,9 @@ function render(state) {
   slider.value = String(transparency)
   slider.setAttribute('aria-valuetext', `${transparency}%`)
   sliderValue.value = `${transparency}%`
+  setText(node('transparency-menu-value'), `${transparency}%`)
+  setText(node('position-menu-value'), ready && position ? position.label.replace('관찰 위치 ', '') : '선택')
+  setText(node('breath-menu-value'), ready && position && BREATHS[breath] ? BREATHS[breath].label.split(' · ')[0] : '선택')
   setText(positionLabel, !ready ? '모델 준비 후 관찰 가능' : position ?
     `${position.label} · 입술 접촉` : '살펴볼 위치를 선택하세요.')
   const instruction = BREATHS[breath]
@@ -385,6 +405,23 @@ function turnWithKeys(event) {
   event.preventDefault()
   viewer?.turn(...turns[event.key])
 }
+const menus = [...document.querySelectorAll('.header-menu')]
+for (const menu of menus) {
+  listen(menu, 'toggle', () => {
+    if (menu.open) for (const other of menus) if (other !== menu) other.open = false
+  })
+}
+listen(document, 'click', event => {
+  if (!event.target.closest('.header-menu')) for (const menu of menus) menu.open = false
+})
+listen(document, 'keydown', event => {
+  if (event.key !== 'Escape') return
+  const current = menus.find(menu => menu.open)
+  if (current) {
+    current.open = false
+    current.querySelector('summary').focus()
+  }
+})
 listen(document.querySelector('.help-link'), 'click', () => { node('guide').open = true })
 listen(document.querySelector('.brand'), 'click', event => {
   event.preventDefault()
@@ -421,6 +458,48 @@ study.selectCategory('diatonic')
         <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#icon-harp"/></svg></span>
         <span>하모니카 <strong>3D</strong><small>계이름 배우기</small></span>
       </a>
+      <nav class="header-menus" aria-label="학습 조작 메뉴">
+        <details class="header-menu" name="study-menu">
+          <summary>얼굴 투명도 <span id="transparency-menu-value">60%</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover">
+            <div class="field transparency-field">
+              <div class="field-title"><label for="transparency">얼굴 투명도</label><output id="transparency-value" for="transparency">60%</output></div>
+              <input type="range" id="transparency" aria-label="얼굴 투명도" value="60" min="0" max="100" step="1" aria-valuetext="60%" aria-describedby="transparency-help">
+              <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 얼굴 숨김</span></div>
+            </div>
+          </div>
+        </details>
+        <details class="header-menu" name="study-menu">
+          <summary>연주 위치 <span id="position-menu-value">선택</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover">
+            <div class="field">
+              <label for="position">살펴볼 연주 위치</label>
+              <div class="select-wrap"><select id="position" aria-label="살펴볼 연주 위치" aria-describedby="input-reason" disabled><option value="">위치를 선택하세요</option></select><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></div>
+            </div>
+          </div>
+        </details>
+        <details class="header-menu" name="study-menu">
+          <summary>호흡 방향 <span id="breath-menu-value">선택</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover">
+            <div class="field">
+              <div id="breath-heading" class="field-title">호흡 방향</div>
+              <div class="breaths" role="group" aria-labelledby="breath-heading" aria-describedby="input-reason">
+                <button type="button" id="breath-blow" aria-label="날숨 · 불기" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>날숨</strong><small>불기</small></span></button>
+                <button type="button" id="breath-draw" aria-label="들숨 · 들이마시기" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>들숨</strong><small>들이마시기</small></span></button>
+              </div>
+              <p id="input-reason" class="field-hint">연주 위치를 먼저 선택하세요.</p>
+            </div>
+          </div>
+        </details>
+        <details class="header-menu header-menu-end" name="study-menu">
+          <summary>연주 설명<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover learning">
+            <div class="learning-position" id="learning-position">살펴볼 위치를 선택하세요.</div>
+            <p id="learning-breath">입술 윤곽과 취구가 만나는 곳을 관찰해 보세요.</p>
+            <div class="result"><svg class="icon" aria-hidden="true"><use href="#icon-note"/></svg><div><span id="note-label">음 정보 · 검증 대기</span><p id="learning-result">실제 모델의 규격과 음 배열 확인이 필요합니다.</p></div></div>
+          </div>
+        </details>
+      </nav>
       <a class="help-link" href="#guide"><svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>사용 안내</a>
     </div>
   </header>
@@ -458,7 +537,7 @@ study.selectCategory('diatonic')
           <div id="fallback" class="fallback" hidden>
             <svg class="icon" aria-hidden="true"><use href="#icon-cube"/></svg>
             <p id="fallback-message">3D 장면을 표시할 수 없습니다.</p>
-            <small>아래에서 연주 위치와 호흡 설명을 살펴볼 수 있어요.</small>
+            <small>상단 메뉴에서 연주 위치와 호흡 설명을 살펴볼 수 있어요.</small>
             <button type="button" id="viewer-retry">3D 다시 시도</button>
           </div>
           <div class="stage-bottom">
@@ -477,34 +556,6 @@ study.selectCategory('diatonic')
         </div>
       </section>
 
-      <aside class="sidebar" aria-label="학습 조작과 설명">
-        <section class="controls panel" aria-labelledby="controls-heading">
-          <div class="section-heading"><span class="section-number">01</span><h2 id="controls-heading">관찰 조작</h2></div>
-          <div class="field transparency-field">
-            <div class="field-title"><label for="transparency">얼굴 투명도</label><output id="transparency-value" for="transparency" aria-live="off">60%</output></div>
-            <input type="range" id="transparency" value="60" min="0" max="100" step="1" aria-valuetext="60%" aria-describedby="transparency-help">
-            <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 얼굴 숨김</span></div>
-          </div>
-          <div class="field">
-            <label for="position">살펴볼 연주 위치</label>
-            <div class="select-wrap"><select id="position" aria-describedby="input-reason" disabled><option value="">위치를 선택하세요</option></select><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></div>
-          </div>
-          <div class="field">
-            <div id="breath-heading" class="field-title">호흡 방향</div>
-            <div class="breaths" role="group" aria-labelledby="breath-heading" aria-describedby="input-reason">
-              <button type="button" id="breath-blow" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>날숨</strong><small>불기</small></span></button>
-              <button type="button" id="breath-draw" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>들숨</strong><small>들이마시기</small></span></button>
-            </div>
-            <p id="input-reason" class="field-hint">연주 위치를 먼저 선택하세요.</p>
-          </div>
-        </section>
-        <section class="learning panel" aria-labelledby="learning-heading">
-          <div class="section-heading"><span class="section-number">02</span><h2 id="learning-heading">연주 설명</h2></div>
-          <div class="learning-position" id="learning-position">살펴볼 위치를 선택하세요.</div>
-          <p id="learning-breath">입술 윤곽과 취구가 만나는 곳을 관찰해 보세요.</p>
-          <div class="result"><svg class="icon" aria-hidden="true"><use href="#icon-note"/></svg><div><span id="note-label">음 정보 · 검증 대기</span><p id="learning-result">실제 모델의 규격과 음 배열 확인이 필요합니다.</p></div></div>
-        </section>
-      </aside>
     </div>
     <p id="state-summary" class="sr-only"></p>
     <p id="learning-live" class="sr-only" role="status"></p>

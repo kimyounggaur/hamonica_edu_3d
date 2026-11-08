@@ -28,6 +28,48 @@
         <span class="brand-mark"><svg class="icon" aria-hidden="true"><use href="#icon-harp"/></svg></span>
         <span>하모니카 <strong>3D</strong><small>계이름 배우기</small></span>
       </a>
+      <nav class="header-menus" aria-label="학습 조작 메뉴">
+        <details class="header-menu" name="study-menu">
+          <summary>얼굴 투명도 <span id="transparency-menu-value">60%</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover">
+            <div class="field transparency-field">
+              <div class="field-title"><label for="transparency">얼굴 투명도</label><output id="transparency-value" for="transparency">60%</output></div>
+              <input type="range" id="transparency" aria-label="얼굴 투명도" value="60" min="0" max="100" step="1" aria-valuetext="60%" aria-describedby="transparency-help">
+              <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 얼굴 숨김</span></div>
+            </div>
+          </div>
+        </details>
+        <details class="header-menu" name="study-menu">
+          <summary>연주 위치 <span id="position-menu-value">선택</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover">
+            <div class="field">
+              <label for="position">살펴볼 연주 위치</label>
+              <div class="select-wrap"><select id="position" aria-label="살펴볼 연주 위치" aria-describedby="input-reason" disabled><option value="">위치를 선택하세요</option></select><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></div>
+            </div>
+          </div>
+        </details>
+        <details class="header-menu" name="study-menu">
+          <summary>호흡 방향 <span id="breath-menu-value">선택</span><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover">
+            <div class="field">
+              <div id="breath-heading" class="field-title">호흡 방향</div>
+              <div class="breaths" role="group" aria-labelledby="breath-heading" aria-describedby="input-reason">
+                <button type="button" id="breath-blow" aria-label="날숨 · 불기" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>날숨</strong><small>불기</small></span></button>
+                <button type="button" id="breath-draw" aria-label="들숨 · 들이마시기" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>들숨</strong><small>들이마시기</small></span></button>
+              </div>
+              <p id="input-reason" class="field-hint">연주 위치를 먼저 선택하세요.</p>
+            </div>
+          </div>
+        </details>
+        <details class="header-menu header-menu-end" name="study-menu">
+          <summary>연주 설명<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+          <div class="menu-popover learning">
+            <div class="learning-position" id="learning-position">살펴볼 위치를 선택하세요.</div>
+            <p id="learning-breath">입술 윤곽과 취구가 만나는 곳을 관찰해 보세요.</p>
+            <div class="result"><svg class="icon" aria-hidden="true"><use href="#icon-note"/></svg><div><span id="note-label">음 정보 · 검증 대기</span><p id="learning-result">실제 모델의 규격과 음 배열 확인이 필요합니다.</p></div></div>
+          </div>
+        </details>
+      </nav>
       <a class="help-link" href="#guide"><svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>사용 안내</a>
     </div>
   </header>
@@ -65,7 +107,7 @@
           <div id="fallback" class="fallback" hidden>
             <svg class="icon" aria-hidden="true"><use href="#icon-cube"/></svg>
             <p id="fallback-message">3D 장면을 표시할 수 없습니다.</p>
-            <small>아래에서 연주 위치와 호흡 설명을 살펴볼 수 있어요.</small>
+            <small>상단 메뉴에서 연주 위치와 호흡 설명을 살펴볼 수 있어요.</small>
             <button type="button" id="viewer-retry">3D 다시 시도</button>
           </div>
           <div class="stage-bottom">
@@ -84,34 +126,6 @@
         </div>
       </section>
 
-      <aside class="sidebar" aria-label="학습 조작과 설명">
-        <section class="controls panel" aria-labelledby="controls-heading">
-          <div class="section-heading"><span class="section-number">01</span><h2 id="controls-heading">관찰 조작</h2></div>
-          <div class="field transparency-field">
-            <div class="field-title"><label for="transparency">얼굴 투명도</label><output id="transparency-value" for="transparency" aria-live="off">60%</output></div>
-            <input type="range" id="transparency" value="60" min="0" max="100" step="1" aria-valuetext="60%" aria-describedby="transparency-help">
-            <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 얼굴 숨김</span></div>
-          </div>
-          <div class="field">
-            <label for="position">살펴볼 연주 위치</label>
-            <div class="select-wrap"><select id="position" aria-describedby="input-reason" disabled><option value="">위치를 선택하세요</option></select><svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></div>
-          </div>
-          <div class="field">
-            <div id="breath-heading" class="field-title">호흡 방향</div>
-            <div class="breaths" role="group" aria-labelledby="breath-heading" aria-describedby="input-reason">
-              <button type="button" id="breath-blow" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>날숨</strong><small>불기</small></span></button>
-              <button type="button" id="breath-draw" aria-pressed="false" disabled><svg class="icon" aria-hidden="true"><use href="#icon-breath"/></svg><span><strong>들숨</strong><small>들이마시기</small></span></button>
-            </div>
-            <p id="input-reason" class="field-hint">연주 위치를 먼저 선택하세요.</p>
-          </div>
-        </section>
-        <section class="learning panel" aria-labelledby="learning-heading">
-          <div class="section-heading"><span class="section-number">02</span><h2 id="learning-heading">연주 설명</h2></div>
-          <div class="learning-position" id="learning-position">살펴볼 위치를 선택하세요.</div>
-          <p id="learning-breath">입술 윤곽과 취구가 만나는 곳을 관찰해 보세요.</p>
-          <div class="result"><svg class="icon" aria-hidden="true"><use href="#icon-note"/></svg><div><span id="note-label">음 정보 · 검증 대기</span><p id="learning-result">실제 모델의 규격과 음 배열 확인이 필요합니다.</p></div></div>
-        </section>
-      </aside>
     </div>
     <p id="state-summary" class="sr-only"></p>
     <p id="learning-live" class="sr-only" role="status"></p>
