@@ -4,7 +4,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 if (process.argv.length !== 3) throw new Error('Usage: node meshes.mjs <output-directory>');
 const app = fileURLToPath(new URL('../../', import.meta.url));
 const scene = fs.readFileSync(path.join(app, 'scene.mjs'), 'utf8')
-  .replace("'./domain.mjs'", JSON.stringify(pathToFileURL(path.join(app, 'domain.mjs')).href));
+  .replace("'./domain.mjs'", JSON.stringify(pathToFileURL(path.join(app, 'domain.mjs')).href))
+  .replace("'./anatomy.mjs'", JSON.stringify(pathToFileURL(path.join(app, 'anatomy.mjs')).href));
 const add = 'export { details, instrumentMeshes, lipMeshes, cameraMatrices, VERTEX, FRAGMENT, INITIAL_YAW, INITIAL_PITCH };';
 const data = Buffer.from(scene + '\n' + add).toString('base64');
 const lib = await import(`data:text/javascript;base64,${data}`);
@@ -34,7 +35,9 @@ for (const name of ['compact-study','slide-study']) {
     const alt = {free:lib.cameraDirection(lib.INITIAL_YAW,lib.INITIAL_PITCH),
       'free-left':lib.cameraDirection(-1.15,0.19), ...lib.PRESETS};
     for (const [id,dir] of Object.entries(alt)) {
-      const view = lib.calculateView(dir,w/h,model.geometry.width);
+      const view = lib.calculateView(dir,w/h,model.geometry.width,manifest.models[name].offset);
+      const alternate = lib.calculateView(dir,w/h,model.geometry.width,manifest.models[name].alternate);
+      views[id+'-alternate'] = {...lib.cameraMatrices(alternate,w/h), eye:alternate.eye};
       views[id] = {...lib.cameraMatrices(view,w/h), eye:view.eye};
     }
     manifest.models[name][size] = views;

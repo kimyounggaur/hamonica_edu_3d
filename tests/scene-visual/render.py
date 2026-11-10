@@ -46,7 +46,7 @@ api = {
     'GetProgramiv': ([U,U,P(I)],None), 'GetProgramInfoLog': ([U,I,V,V],None), 'UseProgram': ([U],None),
     'GetAttribLocation': ([U,S],I), 'GetUniformLocation': ([U,S],I), 'GenBuffers': ([I,P(U)],None),
     'BindBuffer': ([U,U],None), 'BufferData': ([U,C.c_ssize_t,V,U],None), 'Viewport': ([I,I,I,I],None),
-    'Enable': ([U],None), 'Disable': ([U],None), 'DepthMask': ([B],None), 'ClearColor': ([F,F,F,F],None),
+    'Enable': ([U],None), 'Disable': ([U],None), 'DepthFunc': ([U],None), 'ColorMask': ([B,B,B,B],None), 'DepthMask': ([B],None), 'ClearColor': ([F,F,F,F],None),
     'Clear': ([U],None), 'UniformMatrix4fv': ([I,I,B,P(F)],None), 'Uniform3fv': ([I,I,P(F)],None),
     'EnableVertexAttribArray': ([U],None), 'BlendFuncSeparate': ([U,U,U,U],None),
     'VertexAttribPointer': ([U,I,U,B,I,V],None), 'Uniform1f': ([I,F],None), 'DrawArrays': ([U,I,I],None),
@@ -75,7 +75,7 @@ success = I()
 gl.GetProgramiv(program,0x8B82,C.byref(success))
 assert success.value
 uniforms = {name:gl.GetUniformLocation(program,('u'+name).encode()) for name in
-    ('View','Projection','Eye','Offset','Color','Metal','Opacity')}
+    ('View','Projection','Eye','Offset','Color','Metal','Opacity','Kind')}
 position = gl.GetAttribLocation(program,b'aPosition')
 normal = gl.GetAttribLocation(program,b'aNormal')
 for mesh in manifest['meshes']:
@@ -96,16 +96,19 @@ def paint(group, offset, opacity):
         gl.VertexAttribPointer(normal,3,0x1406,0,24,V(12))
         gl.Uniform3fv(uniforms['Color'],1,arr(F,mesh['style']['color']))
         gl.Uniform1f(uniforms['Metal'],mesh['style']['metal'])
+        gl.Uniform1f(uniforms['Kind'],mesh['style'].get('kind', 0))
         gl.Uniform1f(uniforms['Opacity'],opacity*mesh['alpha'])
         gl.DrawArrays(4,0,mesh['count'])
 
 def render(model, size, view, transparency, alternative=False):
     dim = manifest['sizes'][size]
     w,h = dim['w'],dim['h']
-    camera = model[size][view]
+    camera = model[size][view+('-alternate' if alternative else '')]
     offset = model['alternate' if alternative else 'offset']
     gl.Viewport(0,0,w,h)
     gl.Enable(0x0B71)
+    gl.DepthFunc(0x0201)
+    gl.ColorMask(1,1,1,1)
     gl.DepthMask(1)
     gl.Disable(0x0BE2)
     gl.ClearColor(16/255,27/255,46/255,1)
@@ -121,6 +124,11 @@ def render(model, size, view, transparency, alternative=False):
     paint(model['lips'],offset,1)
     opacity = 1-transparency/100
     if opacity > 0:
+        if opacity < 1:
+            gl.ColorMask(0,0,0,0)
+            paint(manifest['face'],offset,1)
+            gl.ColorMask(1,1,1,1)
+            gl.DepthFunc(0x0203)
         gl.Enable(0x0BE2)
         gl.DepthMask(opacity == 1)
         paint(manifest['face'],offset,opacity)

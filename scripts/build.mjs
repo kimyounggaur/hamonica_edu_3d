@@ -6,8 +6,8 @@ const read = path => readFile(new URL(path, root), 'utf8')
 const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const escapeScript = code => code.replace(/<\/script/gi, '<\\/script')
 
-const [html, css, domain, scene, app, modelFiles] = await Promise.all([
-  read('index.html'), read('styles.css'), read('domain.mjs'), read('scene.mjs'), read('app.mjs'),
+const [html, css, domain, anatomy, scene, app, modelFiles] = await Promise.all([
+  read('index.html'), read('styles.css'), read('domain.mjs'), read('anatomy.mjs'), read('scene.mjs'), read('app.mjs'),
   readdir(new URL('models/', root))
 ])
 const models = {}
@@ -16,7 +16,7 @@ for (const file of modelFiles.filter(name => name.endsWith('.json'))) {
   models[id] = validateModel(JSON.parse(await read('models/' + file)), id)
 }
 const domainUrl = JSON.stringify(moduleUrl(domain))
-const sceneUrl = JSON.stringify(moduleUrl(scene.replace("'./domain.mjs'", domainUrl)))
+const sceneUrl = JSON.stringify(moduleUrl(scene.replace("'./domain.mjs'", domainUrl).replace("'./anatomy.mjs'", JSON.stringify(moduleUrl(anatomy)))))
 const source = app
   .replace("'./domain.mjs'", domainUrl)
   .replace("'./scene.mjs'", sceneUrl)

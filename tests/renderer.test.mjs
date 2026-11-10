@@ -14,12 +14,14 @@ function mockRenderer(t, reducedMotion = true) {
   const frames = new Map();
   const buffers = new Set();
   const draws = [];
+  const depthPasses = [];
   const programs = new Set();
   let sequence = 0;
   let boundBuffer;
   let opacity;
   let offset;
   let depthWrite;
+  let colorWrite = true;
   let eye;
   const gl = new Proxy({
     createShader: () => Symbol('shader'),
@@ -44,7 +46,8 @@ function mockRenderer(t, reducedMotion = true) {
       assert.ok(data instanceof Float32Array && data.length > 0 && data.length % 6 === 0);
       assert.ok(data.every(Number.isFinite));
     },
-    clear() { draws.length = 0; },
+    clear() { draws.length = 0; depthPasses.length = 0; },
+    colorMask(r, g, b, a) { colorWrite = r || g || b || a; },
     depthMask(value) { depthWrite = value; },
     uniform3fv(name, value) {
       if (name === 'uOffset') offset = [...value];
@@ -56,6 +59,7 @@ function mockRenderer(t, reducedMotion = true) {
     drawArrays(_, __, count) {
       assert.ok(buffers.has(boundBuffer));
       assert.ok(count > 0 && count % 3 === 0);
+      if (!colorWrite) { depthPasses.push({ buffer: boundBuffer, depthWrite }); return; }
       draws.push({ buffer: boundBuffer, opacity, offset, depthWrite, eye, count });
     },
   }, {
@@ -103,7 +107,7 @@ function mockRenderer(t, reducedMotion = true) {
   }
 
   return {
-    canvas: new Canvas(), draws, frames, buffers, programs,
+    canvas: new Canvas(), draws, frames, buffers, programs, depthPasses,
     frame(time = performance.now()) {
       for (const [id, callback] of [...frames]) {
         frames.delete(id);
@@ -124,7 +128,10 @@ test('T01/T05 · renderer keeps instrument and lips independent of face transpar
   const viewer = new Viewer(renderer.canvas);
   viewer.setModel(compact);
   viewer.setPosition(compact.positions[0]);
+  viewer.setTransparency(60);
   const middle = renderer.frame();
+  assert.equal(renderer.depthPasses.length, viewer.face.length);
+  assert.ok(renderer.depthPasses.every(pass => pass.depthWrite), 'transparent portrait resolves its visible surface first');
   viewer.setTransparency(0);
   const solid = renderer.frame();
   viewer.setTransparency(100);
@@ -142,7 +149,10 @@ test('T01/T05 · renderer keeps instrument and lips independent of face transpar
 
   viewer.setPosition(compact.positions.at(-1));
   const moved = renderer.frame();
-  assert.deepEqual(moved[0], hidden[0]);
+  const { eye: movedEye, ...movedInstrument } = moved[0];
+  const { eye: initialEye, ...initialInstrument } = hidden[0];
+  assert.deepEqual(movedInstrument, initialInstrument);
+  assert.ok(movedEye.every(Number.isFinite) && initialEye.every(Number.isFinite));
   assert.deepEqual(moved.at(-1).offset, compact.positions.at(-1).contact);
   viewer.dispose();
   assert.equal(renderer.buffers.size, 0);

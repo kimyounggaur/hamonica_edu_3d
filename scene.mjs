@@ -1,4 +1,5 @@
 import { faceOpacity } from './domain.mjs';
+import { details, lipMeshes } from './anatomy.mjs';
 
 const PI = Math.PI;
 const TAU = PI * 2;
@@ -11,8 +12,8 @@ export const PRESETS = Object.freeze({
 });
 
 export const CAMERA_UP = Object.freeze([0, 1, 0]);
-const INITIAL_YAW = 1.08;
-const INITIAL_PITCH = 0.26;
+const INITIAL_YAW = 2.55;
+const INITIAL_PITCH = 0.12;
 const FOV = 0.59;
 const CAMERA_TARGET = [0, 1.02, 0.13];
 const PRESET_DURATION = 220;
@@ -30,14 +31,28 @@ export function cameraDirection(yaw, pitch) {
   return [h * Math.sin(yaw), Math.sin(pitch), h * Math.cos(yaw)];
 }
 
-export function calculateView(direction, aspect, width = 6.35) {
+export function calculateView(direction, aspect, width = 6.35, contact = [0, 0, 0]) {
   const target = [...CAMERA_TARGET];
   const up = [...CAMERA_UP];
-  const verticalHalfSpan = 2.40;
-  const horizontalHalfSpan = width / 2 + 0.83;
-  const span = Math.max(verticalHalfSpan, horizontalHalfSpan / Math.max(0.2, aspect));
-  const distance = span / Math.tan(FOV / 2) + 1.28;
-  return { target, up, distance, fov: FOV, eye: add(target, scale(unit(direction), distance)) };
+  const forward = unit(direction);
+  const right = unit(cross(up, forward));
+  const vertical = cross(forward, right);
+  const tan = Math.tan(FOV / 2) * 0.91;
+  // Fit both the instrument and the moving portrait, including hair at outer holes.
+  const bounds = [
+    [[-width / 2 - 0.12, -0.70, -2.1], [width / 2 + 0.65, 0.70, 0.25]],
+    [add(contact, [-1.68, -0.87, -0.40]), add(contact, [1.68, 3.48, 2.85])],
+  ];
+  let distance = 0;
+  for (const [lo, hi] of bounds) {
+    for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
+      const p = sub([x, y, z], target);
+      const depth = dot(p, forward);
+      distance = Math.max(distance, depth + Math.abs(dot(p, right)) / (tan * Math.max(0.2, aspect)),
+        depth + Math.abs(dot(p, vertical)) / tan);
+    }
+  }
+  return { target, up, distance, fov: FOV, eye: add(target, scale(forward, distance)) };
 }
 
 function cameraMatrices({ eye, target, up, fov }, aspect) {
@@ -65,14 +80,6 @@ function cameraMatrices({ eye, target, up, fov }, aspect) {
 const hex = value => [16, 8, 0].map(shift => ((value >> shift) & 255) / 255);
 const material = (color, metal = 0) => ({ color: hex(color), metal });
 const styles = {
-  head: material(0x98afc4, 0.04),
-  ear: material(0x98aec2, 0.04),
-  detail: material(0x59738c),
-  eye: material(0x4a6077),
-  skinEdge: material(0x9fb6c9, 0.04),
-  lipUpper: material(0xbb6263, 0.04),
-  lipLower: material(0xc56f6e, 0.07),
-  lipContact: material(0xf09c8d, 0.05),
   dark: material(0x132033, 0.18),
   well: material(0x27394e, 0.21),
   steel: material(0x9eb4cc, 0.76),
@@ -153,173 +160,6 @@ function ellipsoid(mesh, center, radius, yaw = 0) {
   grid(mesh, 30, 20,
     (u, v) => add(center, rotate(angles(u, v).map((n, i) => n * radius[i]))),
     (u, v) => unit(rotate(angles(u, v).map((n, i) => n / radius[i]))));
-}
-
-function surfaceWithNormals(mesh, cols, rows, point) {
-  const normal = (u, v) => {
-    const step = 0.0002;
-    const a = sub(point(u + step, v), point(u - step, v));
-    const b = sub(point(u, Math.min(0.99999, v + step)), point(u, Math.max(0.00001, v - step)));
-    return unit(cross(a, b));
-  };
-  grid(mesh, cols, rows, (u, v) => point(u, clamp(v, 0.00001, 0.99999)),
-    (u, v) => normal(u, clamp(v, 0.00002, 0.99998)));
-}
-
-function tube(mesh, sample, thickness, segments = 36, sides = 8) {
-  function point(u, v) {
-    const t = v * TAU;
-    const p = sample(u);
-    const tangent = unit(sub(sample(u + 0.0005), sample(u - 0.0005)));
-    const normal = unit(cross(tangent, [0, 0, 1]));
-    const binormal = unit(cross(normal, tangent));
-    const radial = add(scale(normal, Math.cos(t)), scale(binormal, Math.sin(t)));
-    return { p: add(p, scale(radial, thickness)), n: radial };
-  }
-  grid(mesh, segments, sides, (u, v) => point(u, v).p, (u, v) => point(u, v).n);
-}
-
-const HEAD_CENTER_Y = 1.14;
-const HEAD_RADIUS_Y = 1.99;
-const gaussian = (x, y, cx, cy, sx, sy) => Math.exp(-(((x - cx) / sx) ** 2 + ((y - cy) / sy) ** 2));
-const smooth = value => {
-  const t = clamp(value, 0, 1);
-  return t * t * (3 - 2 * t);
-};
-const jawWidth = y => 1.41 * (1 - 0.16 * gaussian(0, y, 0, -0.48, 1, 0.59) +
-  0.08 * gaussian(0, y, 0, 0.94, 1, 0.48) + 0.07 * gaussian(0, y, 0, 1.98, 1, 0.59));
-
-function faceDepth(x, y, base, frontWeight) {
-  const s = Math.abs(x);
-  const bridge = 0.34 * gaussian(x, y, 0, 1.16, 0.18, 0.53);
-  const noseTip = 0.55 * gaussian(x, y, 0, 0.83, 0.21, 0.22);
-  const ala = 0.23 * gaussian(s, y, 0.23, 0.76, 0.125, 0.145);
-  const brow = 0.11 * gaussian(s, y, 0.55, 1.67, 0.42, 0.19);
-  const socket = 0.135 * gaussian(s, y, 0.56, 1.44, 0.37, 0.18);
-  const cheekbone = 0.21 * gaussian(s, y, 0.87, 1.00, 0.45, 0.36);
-  const cheek = 0.075 * gaussian(s, y, 0.68, 0.56, 0.41, 0.31);
-  const muzzle = 0.38 * gaussian(x, y, 0, 0.21, 0.58, 0.43);
-  const lipSupport = 0.24 * gaussian(s, y, 0.35, -0.16, 0.21, 0.31);
-  const philtrum = 0.057 * gaussian(x, y, 0, 0.56, 0.10, 0.13);
-  const mouth = 0.21 * gaussian(x, y, 0, 0.01, 0.31, 0.17);
-  const chin = 0.60 * gaussian(x, y, 0, -0.58, 0.61, 0.31);
-  const jaw = 0.085 * gaussian(s, y, 0.81, -0.12, 0.31, 0.37);
-  const relief = bridge + noseTip + ala + brow - socket + cheekbone + cheek + muzzle + lipSupport -
-    philtrum - mouth + chin + jaw;
-  const z = base - relief * frontWeight;
-  const clearance = 0.105 + 0.085 * smooth(s / 0.56);
-  return z + Math.max(0, clearance - z) * (1 - smooth((y - 0.55) / 0.22));
-}
-
-function faceZ(x, y) {
-  const vertical = 1 - ((y - HEAD_CENTER_Y) / HEAD_RADIUS_Y) ** 2;
-  const projected = vertical - (x / jawWidth(y)) ** 2;
-  const c = Math.sqrt(Math.max(0.001, projected));
-  return faceDepth(x, y, 1.45 - 1.18 * c, c ** 2 / Math.max(0.001, vertical));
-}
-
-function details() {
-  const head = [];
-  const ears = [];
-  const creases = [];
-  const lids = [];
-  const cartilage = [];
-
-  function face(u, v) {
-    const yaw = u * TAU;
-    const lat = (v - 0.5) * PI;
-    const c = Math.cos(lat);
-    const y = HEAD_CENTER_Y + HEAD_RADIUS_Y * Math.sin(lat);
-    const x = jawWidth(y) * c * Math.sin(yaw);
-    const z = 1.45 + 1.18 * c * Math.cos(yaw);
-    return [x, y, faceDepth(x, y, z, Math.max(0, -Math.cos(yaw)) ** 2)];
-  }
-  surfaceWithNormals(head, 100, 88, face);
-
-  for (const side of [-1, 1]) {
-    // The helix and antihelix follow the outward-facing surface of each ear.
-    const earCenter = [1.36 * side, 0.98, 1.54];
-    ellipsoid(ears, earCenter, [0.225, 0.41, 0.245]);
-    const earSurface = (y, z, lift) => {
-      const depth = 0.225 * Math.sqrt(Math.max(0, 1 - (y / 0.41) ** 2 - (z / 0.245) ** 2));
-      return [earCenter[0] + side * (depth + lift), earCenter[1] + y, earCenter[2] + z];
-    };
-    tube(cartilage, u => {
-      const angle = (0.08 + 0.79 * u) * TAU;
-      return earSurface(0.345 * Math.cos(angle), 0.182 * Math.sin(angle), 0.008);
-    }, 0.022, 30);
-    tube(creases, u => earSurface(-0.15 + 0.38 * u, 0.025 + 0.062 * Math.sin(PI * u), 0.007), 0.013, 19);
-
-    const lid = u => {
-      const x = side * (0.25 + u * 0.62);
-      const y = 1.415 + 0.084 * Math.sin(PI * u) + 0.015 * u;
-      return [x, y, faceZ(x, y) - 0.010];
-    };
-    tube(lids, lid, 0.014, 28);
-    tube(cartilage, u => {
-      const [x, y] = lid(0.08 + u * 0.84);
-      const creaseY = y + 0.067 * Math.sin(PI * u);
-      return [x, creaseY, faceZ(x, creaseY) - 0.011];
-    }, 0.011, 24);
-
-    const brow = u => {
-      const x = side * (0.26 + u * 0.65);
-      const y = 1.673 + 0.113 * Math.sin(PI * u) + 0.016 * u;
-      return [x, y, faceZ(x, y) - 0.016];
-    };
-    tube(creases, brow, 0.017, 30);
-
-    const nostril = u => {
-      const x = side * (0.095 + 0.20 * u);
-      const y = 0.71 + 0.043 * Math.sin(PI * u) + 0.017 * u;
-      return [x, y, faceZ(x, y) - 0.008];
-    };
-    tube(creases, nostril, 0.015, 22);
-  }
-
-  return [[head, styles.head], [ears, styles.ear], [creases, styles.detail, 0.72],
-    [lids, styles.eye, 0.80], [cartilage, styles.skinEdge, 0.68]];
-}
-
-function lipMeshes(height) {
-  const upper = [];
-  const lower = [];
-  const contactRim = [];
-  const innerW = 0.30;
-  const outerW = 0.51;
-  const innerH = height * 0.24;
-  const upperH = Math.min(height * 0.68, 0.77);
-  const lowerH = Math.min(height * 0.49, 0.48);
-
-  function profile(u, outer) {
-    const t = u * TAU;
-    const sin = Math.sin(t);
-    const cos = Math.cos(t);
-    const x = cos * (outer ? outerW : innerW);
-    const cupid = outer && sin > 0
-      ? 1 - 0.08 * Math.exp(-((cos / 0.24) ** 2)) + 0.065 * Math.exp(-(((Math.abs(cos) - 0.34) / 0.20) ** 2))
-      : 1;
-    const y = outer
-      ? sin * cupid * (sin > 0 ? upperH : lowerH) + 0.032 * cos ** 4
-      : sin * innerH * (sin > 0 ? 0.97 : 1.03);
-    const z = outer ? Math.max(0.031, faceZ(x, y) - 0.017) : 0.028 + 0.032 * cos ** 2;
-    return [x, y, z];
-  }
-
-  function patch(u, v) {
-    const a = profile(u, false);
-    const b = profile(u, true);
-    const p = a.map((n, i) => n * (1 - v) + b[i] * v);
-    const lobe = Math.abs(Math.sin(TAU * u)) ** 0.65;
-    p[2] = Math.max(0.026, p[2] - (u < 0.5 ? 0.048 : 0.075) * lobe * Math.sin(PI * v));
-    return p;
-  }
-
-  surfaceWithNormals(upper, 48, 14, (u, v) => patch(u / 2, v));
-  surfaceWithNormals(lower, 48, 14, (u, v) => patch((1 + u) / 2, v));
-  tube(contactRim, u => profile(u, false), 0.013, 72);
-  return [[upper, styles.lipUpper, 1, false], [lower, styles.lipLower, 1, false],
-    [contactRim, styles.lipContact, 1, false]];
 }
 
 function strip(mesh, left, right, bottom, top, z) {
@@ -440,21 +280,33 @@ uniform mat4 uView;
 uniform mat4 uProjection;
 uniform vec3 uOffset;
 varying vec3 vPosition;
+varying vec3 vLocal;
 varying vec3 vNormal;
 void main() {
   vPosition = aPosition + uOffset;
+  vLocal = aPosition;
   vNormal = aNormal;
   gl_Position = uProjection * uView * vec4(vPosition, 1.0);
 }`;
 
 const FRAGMENT = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 uniform vec3 uEye;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform float uMetal;
+uniform float uKind;
 varying vec3 vPosition;
+varying vec3 vLocal;
 varying vec3 vNormal;
+float spot(vec2 p, vec2 center, vec2 radius) {
+  vec2 d = (p - center) / radius;
+  return exp(-dot(d, d));
+}
 void main() {
   vec3 n = normalize(gl_FrontFacing ? vNormal : -vNormal);
   vec3 v = normalize(uEye - vPosition);
@@ -470,6 +322,37 @@ void main() {
   color += vec3(0.77, 0.87, 0.99) * (spec * (0.12 + 0.41 * uMetal) + second * 0.09);
   color += vec3(0.49, 0.65, 0.87) * edge * (0.16 + 0.22 * uMetal);
   color += vec3(0.42, 0.53, 0.65) * studioBand * 0.15 * uMetal;
+  // Anatomy uses object-space detail: it stays attached when the player moves.
+  if (uKind > 0.5) {
+    float wrapped = clamp((dot(n, key) + 0.38) / 1.38, 0.0, 1.0);
+    float softSpec = pow(max(0.0, dot(n, normalize(key + v))), 34.0);
+    vec3 base = uColor;
+    float front = 1.0 - smoothstep(0.7, 1.65, vLocal.z);
+    if (uKind < 1.5) {
+      float cheek = spot(vec2(abs(vLocal.x), vLocal.y), vec2(0.82, 0.93), vec2(0.38, 0.30));
+      float nose = spot(vLocal.xy, vec2(0.0, 0.82), vec2(0.25, 0.24));
+      float pores = sin(vLocal.x * 189.0 + sin(vLocal.y * 103.0)) * sin(vLocal.y * 173.0 + vLocal.z * 91.0);
+      base *= 1.0 + pores * 0.008;
+      base = mix(base, base * vec3(1.035, 0.91, 0.90), front * (cheek * 0.32 + nose * 0.21));
+      color = base * (0.40 + 0.48 * wrapped + 0.15 * fillLight);
+      color += vec3(1.0, 0.79, 0.65) * softSpec * 0.075;
+      color += base * vec3(0.17, 0.045, 0.025) * edge * (0.3 + 0.7 * fillLight);
+    } else if (uKind < 2.5) {
+      float furrows = sin(vLocal.x * 192.0 + 2.2 * sin(vLocal.y * 20.0));
+      base *= 0.985 + 0.015 * furrows;
+      color = base * (0.43 + 0.47 * wrapped + 0.14 * fillLight);
+      float wet = pow(max(0.0, dot(n, normalize(key + v))), 72.0);
+      color += vec3(1.0, 0.79, 0.73) * (softSpec * 0.07 + wet * 0.15);
+      color += base * edge * 0.09;
+    } else if (uKind < 3.5) {
+      float strands = 0.5 + 0.5 * sin(vLocal.x * 118.0 + vLocal.y * 26.0 + vLocal.z * 71.0);
+      color = base * (0.62 + 0.44 * keyLight + 0.20 * fillLight) * (0.92 + 0.08 * strands);
+      color += vec3(0.40, 0.31, 0.24) * (softSpec * 0.10 + second * 0.065 + edge * 0.045);
+    } else {
+      color = base * (0.63 + 0.27 * keyLight + 0.11 * fillLight);
+      color += vec3(1.0, 0.95, 0.89) * pow(max(0.0, dot(n, normalize(key + v))), 110.0) * 0.25;
+    }
+  }
   gl_FragColor = vec4(color, uOpacity);
 }`;
 
@@ -502,7 +385,7 @@ function makeProgram(gl) {
     const uniform = name => gl.getUniformLocation(program, name);
     return { program, position: attribute('aPosition'), normal: attribute('aNormal'),
       view: uniform('uView'), projection: uniform('uProjection'), offset: uniform('uOffset'),
-      eye: uniform('uEye'), color: uniform('uColor'), opacity: uniform('uOpacity'), metal: uniform('uMetal') };
+      eye: uniform('uEye'), color: uniform('uColor'), opacity: uniform('uOpacity'), metal: uniform('uMetal'), kind: uniform('uKind') };
   } catch (error) {
     if (program) gl.deleteProgram(program);
     throw error;
@@ -529,7 +412,7 @@ export class Viewer {
     this.onRestore = onRestore;
     this.model = null;
     this.position = null;
-    this.transparency = 60;
+    this.transparency = 0;
     this.yaw = INITIAL_YAW;
     this.pitch = INITIAL_PITCH;
     this.preset = null;
@@ -713,7 +596,9 @@ export class Viewer {
     if (canvas.height !== pixelH) canvas.height = pixelH;
     gl.viewport(0, 0, pixelW, pixelH);
     gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LESS);
     gl.depthMask(true);
+    gl.colorMask(true, true, true, true);
     gl.disable(gl.BLEND);
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -721,10 +606,10 @@ export class Viewer {
 
     const aspect = w / h;
     const direction = this.preset ? PRESETS[this.preset] : cameraDirection(this.yaw, this.pitch);
-    const view = calculateView(direction, aspect, this.model.geometry.width);
-    const matrices = cameraMatrices(view, aspect);
     const contact = this.position?.contact;
     const offset = contact ?? [0, 0, this.model.geometry.mouthpieceZ + 0.44];
+    const view = calculateView(direction, aspect, this.model.geometry.width, offset);
+    const matrices = cameraMatrices(view, aspect);
     const opacity = faceOpacity(this.transparency);
 
     gl.useProgram(shader.program);
@@ -738,12 +623,20 @@ export class Viewer {
     this.paint(this.lips, offset, 1);
 
     if (opacity > 0) {
+      if (opacity < 1) {
+        // Resolve the nearest portrait surface first, so hidden hair/eyes do not
+        // show through the cheeks as independently blended translucent layers.
+        gl.colorMask(false, false, false, false);
+        this.paint(this.face, offset, 1);
+        gl.colorMask(true, true, true, true);
+        gl.depthFunc(gl.LEQUAL);
+      }
       gl.enable(gl.BLEND);
-      // The semi-transparent face overlays nearby opaque surfaces without hiding the ones behind it.
       gl.depthMask(opacity === 1);
       this.paint(this.face, offset, opacity);
     }
     gl.depthMask(true);
+    gl.depthFunc(gl.LESS);
   }
 
   paint(meshes, offset, opacity) {
@@ -757,6 +650,7 @@ export class Viewer {
       gl.vertexAttribPointer(shader.normal, 3, gl.FLOAT, false, 24, 12);
       gl.uniform3fv(shader.color, mesh.style.color);
       gl.uniform1f(shader.metal, mesh.style.metal);
+      gl.uniform1f(shader.kind, mesh.style.kind ?? 0);
       gl.uniform1f(shader.opacity, opacity * mesh.alpha);
       gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
     }

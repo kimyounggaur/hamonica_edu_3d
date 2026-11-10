@@ -239,11 +239,12 @@ async def mobile_inputs(page, context):
     await slider.scroll_into_view_if_needed()
     slider_box = await slider.bounding_box()
     assert slider_box
+    prior_transparency = await slider.input_value()
     await page.touchscreen.tap(
         slider_box["x"] + slider_box["width"] * 0.74,
         slider_box["y"] + slider_box["height"] / 2,
     )
-    assert await slider.input_value() != "60"
+    assert await slider.input_value() != prior_transparency
     await expect(page.locator("#app")).to_have_attribute("data-view", "right")
     await page.set_viewport_size({"width": 780, "height": 360})
     assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth")

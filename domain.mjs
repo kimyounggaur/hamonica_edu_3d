@@ -248,7 +248,7 @@ export function createStudy({load = loadModel, onChange = () => {}} = {}) {
   /** @type {StudyState} */
   let state = Object.freeze({
     categoryId:null, requestedCategoryId:null, model:null, loadState:'idle', error:null,
-    positionId:null, breath:'none', transparency:60, mechanismState:Object.freeze({}), notice:'',
+    positionId:null, breath:'none', transparency:0, mechanismState:Object.freeze({}), notice:'',
   })
   /** @type {AbortController|null} */
   let pendingRequest = null
