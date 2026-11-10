@@ -66,6 +66,8 @@ async def set_transparency(page, value):
         value,
     )
     await expect(page.locator("#transparency-value")).to_contain_text(f"{value}%")
+    assert await page.locator("#head-transparency").input_value() == str(value)
+    await expect(page.locator("#head-transparency-value")).to_contain_text(f"{value}%")
 
 
 async def set_view(page, direction):

@@ -35,7 +35,8 @@
             <div class="field transparency-field">
               <div class="field-title"><label for="transparency">얼굴 투명도</label><output id="transparency-value" for="transparency">0%</output></div>
               <input type="range" id="transparency" aria-label="얼굴 투명도" value="0" min="0" max="100" step="1" aria-valuetext="0%" aria-describedby="transparency-help">
-              <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 얼굴 숨김</span></div>
+              <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 머리 숨김</span></div>
+              <p class="field-hint">입술은 투명도와 관계없이 표시됩니다.</p>
             </div>
           </div>
         </details>
@@ -114,6 +115,14 @@
             <span id="viewer-help"><svg class="icon" aria-hidden="true"><use href="#icon-drag"/></svg>드래그 · 방향키로 회전</span>
             <span class="stage-legend"><span></span>입술 윤곽</span>
           </div>
+        </div>
+        <div class="head-transparency-control">
+          <div class="head-transparency-heading">
+            <label for="head-transparency">머리 투명도 <small>입술 제외</small></label>
+            <output id="head-transparency-value" for="head-transparency">0%</output>
+          </div>
+          <input type="range" id="head-transparency" min="0" max="100" step="1" value="0" aria-valuetext="0%" aria-describedby="head-transparency-help">
+          <div class="head-transparency-help" id="head-transparency-help"><span>0% · 불투명</span><span>100% · 머리 숨김 · 입술 유지</span></div>
         </div>
         <div class="view-bar">
           <div class="view-bar-title"><svg class="icon" aria-hidden="true"><use href="#icon-view"/></svg><span>관찰 방향<small>연주자 기준 · 임시</small></span></div>

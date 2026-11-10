@@ -96,6 +96,12 @@ h1 { font-size: clamp(27px, 3.45vw, 43px); line-height: 1.18; font-weight: 850; 
 .fallback small { display: block; margin-top: 7px; color: #d0dbed; line-height: 1.4; }
 .fallback button { min-height: 44px; margin-top: 11px; padding: 7px 12px; border: 1px solid #aa9fff; border-radius: 8px; color: #fff; background: #392887; font-size: 13px; font-weight: 750; }
 .fallback button:focus-visible { outline-color: #fff; }
+.head-transparency-control { padding: 12px 17px 9px; border-bottom: 1px solid var(--line); }
+.head-transparency-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #323951; font-size: 13px; font-weight: 750; }
+.head-transparency-heading small { margin-left: 4px; color: var(--muted); font-size: 11px; font-weight: 600; }
+.head-transparency-heading output { color: #3d2caf; background: var(--violet-soft); border-radius: 6px; padding: 3px 7px; font-size: 12px; font-variant-numeric: tabular-nums; }
+#head-transparency { display: block; width: 100%; height: 36px; margin: 0; accent-color: var(--violet); }
+.head-transparency-help { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px 8px; color: var(--muted); font-size: 11px; }
 .view-bar { min-height: 66px; display: flex; align-items: center; gap: 10px 14px; justify-content: space-between; padding: 8px 13px; }
 .view-bar-title { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #414961; font-weight: 750; }
 .view-bar-title .icon { color: var(--violet); }
@@ -201,6 +207,8 @@ const fallback = node('fallback')
 const viewerRetry = node('viewer-retry')
 const slider = node('transparency')
 const sliderValue = node('transparency-value')
+const headSlider = node('head-transparency')
+const headSliderValue = node('head-transparency-value')
 const positions = node('position')
 const positionLabel = node('learning-position')
 const breathExplanation = node('learning-breath')
@@ -357,6 +365,9 @@ function render(state) {
   slider.value = String(transparency)
   slider.setAttribute('aria-valuetext', `${transparency}%`)
   sliderValue.value = `${transparency}%`
+  headSlider.value = String(transparency)
+  headSlider.setAttribute('aria-valuetext', `${transparency}%`)
+  headSliderValue.value = `${transparency}%`
   setText(node('transparency-menu-value'), `${transparency}%`)
   setText(node('position-menu-value'), ready && position ? position.label.replace('관찰 위치 ', '') : '선택')
   setText(node('breath-menu-value'), ready && position && BREATHS[breath] ? BREATHS[breath].label.split(' · ')[0] : '선택')
@@ -398,6 +409,7 @@ for (const [id, button] of Object.entries(breathButtons)) {
 listen(modelRetry, 'click', () => study.retry())
 listen(viewerRetry, 'click', () => openViewer(true))
 listen(slider, 'input', () => study.setTransparency(slider.valueAsNumber))
+listen(headSlider, 'input', () => study.setTransparency(headSlider.valueAsNumber))
 listen(positions, 'change', () => study.selectPosition(positions.value || null))
 const turns = {ArrowLeft: [-0.16, 0], ArrowRight: [0.16, 0], ArrowUp: [0, 0.14], ArrowDown: [0, -0.14]}
 function turnWithKeys(event) {
@@ -465,7 +477,8 @@ study.selectCategory('diatonic')
             <div class="field transparency-field">
               <div class="field-title"><label for="transparency">얼굴 투명도</label><output id="transparency-value" for="transparency">0%</output></div>
               <input type="range" id="transparency" aria-label="얼굴 투명도" value="0" min="0" max="100" step="1" aria-valuetext="0%" aria-describedby="transparency-help">
-              <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 얼굴 숨김</span></div>
+              <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 머리 숨김</span></div>
+              <p class="field-hint">입술은 투명도와 관계없이 표시됩니다.</p>
             </div>
           </div>
         </details>
@@ -544,6 +557,14 @@ study.selectCategory('diatonic')
             <span id="viewer-help"><svg class="icon" aria-hidden="true"><use href="#icon-drag"/></svg>드래그 · 방향키로 회전</span>
             <span class="stage-legend"><span></span>입술 윤곽</span>
           </div>
+        </div>
+        <div class="head-transparency-control">
+          <div class="head-transparency-heading">
+            <label for="head-transparency">머리 투명도 <small>입술 제외</small></label>
+            <output id="head-transparency-value" for="head-transparency">0%</output>
+          </div>
+          <input type="range" id="head-transparency" min="0" max="100" step="1" value="0" aria-valuetext="0%" aria-describedby="head-transparency-help">
+          <div class="head-transparency-help" id="head-transparency-help"><span>0% · 불투명</span><span>100% · 머리 숨김 · 입술 유지</span></div>
         </div>
         <div class="view-bar">
           <div class="view-bar-title"><svg class="icon" aria-hidden="true"><use href="#icon-view"/></svg><span>관찰 방향<small>연주자 기준 · 임시</small></span></div>

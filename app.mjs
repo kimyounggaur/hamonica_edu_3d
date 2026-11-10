@@ -11,6 +11,8 @@ const fallback = node('fallback')
 const viewerRetry = node('viewer-retry')
 const slider = node('transparency')
 const sliderValue = node('transparency-value')
+const headSlider = node('head-transparency')
+const headSliderValue = node('head-transparency-value')
 const positions = node('position')
 const positionLabel = node('learning-position')
 const breathExplanation = node('learning-breath')
@@ -167,6 +169,9 @@ function render(state) {
   slider.value = String(transparency)
   slider.setAttribute('aria-valuetext', `${transparency}%`)
   sliderValue.value = `${transparency}%`
+  headSlider.value = String(transparency)
+  headSlider.setAttribute('aria-valuetext', `${transparency}%`)
+  headSliderValue.value = `${transparency}%`
   setText(node('transparency-menu-value'), `${transparency}%`)
   setText(node('position-menu-value'), ready && position ? position.label.replace('관찰 위치 ', '') : '선택')
   setText(node('breath-menu-value'), ready && position && BREATHS[breath] ? BREATHS[breath].label.split(' · ')[0] : '선택')
@@ -208,6 +213,7 @@ for (const [id, button] of Object.entries(breathButtons)) {
 listen(modelRetry, 'click', () => study.retry())
 listen(viewerRetry, 'click', () => openViewer(true))
 listen(slider, 'input', () => study.setTransparency(slider.valueAsNumber))
+listen(headSlider, 'input', () => study.setTransparency(headSlider.valueAsNumber))
 listen(positions, 'change', () => study.selectPosition(positions.value || null))
 const turns = {ArrowLeft: [-0.16, 0], ArrowRight: [0.16, 0], ArrowUp: [0, 0.14], ArrowDown: [0, -0.14]}
 function turnWithKeys(event) {
