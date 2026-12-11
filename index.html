@@ -124,6 +124,31 @@
           <input type="range" id="head-transparency" min="0" max="100" step="1" value="0" aria-valuetext="0%" aria-describedby="head-transparency-help">
           <div class="head-transparency-help" id="head-transparency-help"><span>0% · 불투명</span><span>100% · 머리 숨김 · 입술 유지</span></div>
         </div>
+        <div class="hand-control" id="hand-control">
+          <div class="hand-control-heading">
+            <span id="hand-heading">손 동작 <small>왼손 잡기 · 오른손 컵</small></span>
+            <output id="hand-status" for="hand-openness hand-speed">잡기</output>
+          </div>
+          <div class="hand-modes" role="group" aria-labelledby="hand-heading" aria-describedby="hand-note">
+            <button type="button" data-hand="hidden" aria-pressed="false">숨김</button>
+            <button type="button" data-hand="hold" aria-pressed="true">잡기</button>
+            <button type="button" data-hand="open" aria-pressed="false">컵 열기</button>
+            <button type="button" data-hand="wah" aria-pressed="false">와와</button>
+          </div>
+          <div class="hand-sliders">
+            <div class="hand-slider">
+              <div class="hand-slider-heading"><label for="hand-openness">컵 열림</label><output id="hand-openness-value" for="hand-openness">0%</output></div>
+              <input type="range" id="hand-openness" min="0" max="100" step="1" value="0" aria-valuetext="0%">
+              <div class="hand-slider-help"><span>0% · 닫힘</span><span>100% · 열림</span></div>
+            </div>
+            <div class="hand-slider">
+              <div class="hand-slider-heading"><label for="hand-speed">와와 속도</label><output id="hand-speed-value" for="hand-speed">1.0배</output></div>
+              <input type="range" id="hand-speed" min="0.5" max="2" step="0.1" value="1" aria-valuetext="1.0배">
+              <div class="hand-slider-help"><span>0.5배 · 느리게</span><span>2배 · 빠르게</span></div>
+            </div>
+          </div>
+          <p id="hand-note" class="field-hint">손 모델을 불러오는 중입니다.</p>
+        </div>
         <div class="view-bar">
           <div class="view-bar-title"><svg class="icon" aria-hidden="true"><use href="#icon-view"/></svg><span>관찰 방향<small>연주자 기준 · 임시</small></span></div>
           <div class="presets" role="group" aria-label="관찰 방향">

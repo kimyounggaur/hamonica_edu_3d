@@ -1,7 +1,7 @@
 """Local, headless Chromium QA for the harmonica prototype.
 
-Set HA_APP_URL to a running local server, optionally HA_QA_OUTPUT and
-HA_CHROMIUM. Set HA_STANDALONE to check a built HTML via file:// without
+Set HA_APP_URL to a running local server, optionally HA_QA_OUTPUT,
+HA_CHROMIUM and HA_CHROMIUM_ARGS. Set HA_STANDALONE to check a built HTML via file:// without
 network access. Requires Python Playwright and Pillow.
 """
 
@@ -10,6 +10,7 @@ import json
 import os
 import re
 from pathlib import Path
+import shlex
 import shutil
 import sys
 
@@ -20,6 +21,8 @@ from playwright.async_api import async_playwright, expect
 APP_URL = os.environ.get("HA_APP_URL", "http://127.0.0.1:4173")
 OUTPUT = Path(os.environ.get("HA_QA_OUTPUT", "qa-output")).resolve()
 CHROMIUM = os.environ.get("HA_CHROMIUM") or shutil.which("chromium")
+# Extra browser flags, e.g. "--use-angle=swiftshader --enable-unsafe-swiftshader" on machines without a GPU.
+CHROMIUM_ARGS = shlex.split(os.environ.get("HA_CHROMIUM_ARGS", ""))
 STANDALONE = os.environ.get("HA_STANDALONE")
 PRESETS = ("front", "back", "left", "right")
 MODELS = {"diatonic": "compact-study", "chromatic": "slide-study"}
@@ -71,7 +74,7 @@ async def set_transparency(page, value):
 
 
 async def set_view(page, direction):
-    button = page.locator(f'[data-view="{direction}"]')
+    button = page.locator(f'button[data-view="{direction}"]')
     await button.click()
     await expect(page.locator("#app")).to_have_attribute("data-view", direction)
     await expect(button).to_have_attribute("aria-pressed", "true")
@@ -82,6 +85,34 @@ async def show(page):
     await wait_ready(page)
     await expect(page.locator("#viewer")).to_be_visible()
     await expect(page.locator("#fallback")).to_be_hidden()
+
+
+async def wait_hands(page):
+    """The hand asset loads after the first paint; its note leaves the loading text once the GPU has it."""
+    await expect(page.locator("#hand-note")).not_to_contain_text("불러오는 중")
+    await expect(page.locator('button[data-hand="hold"]')).to_be_enabled()
+
+
+async def set_hand(page, mode):
+    button = page.locator(f'button[data-hand="{mode}"]')
+    await button.click()
+    await expect(button).to_have_attribute("aria-pressed", "true")
+
+
+async def set_range(page, selector, value):
+    await page.locator(selector).evaluate(
+        """(el, value) => {
+          el.value = String(value);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }""",
+        value,
+    )
+
+
+async def stage_shot(page, name):
+    target = OUTPUT / f"{name}.png"
+    await page.locator("#stage").screenshot(path=target)
+    return target
 
 
 def visual_difference(first, second):
@@ -98,6 +129,9 @@ def visual_difference(first, second):
 
 async def matrix(page, device):
     await show(page)
+    await wait_hands(page)
+    # The grip can cover the face from some directions, so this matrix measures the head on its own.
+    await set_hand(page, "hidden")
     frames = {}
     for category in MODELS:
         await select_model(page, category)
@@ -157,6 +191,75 @@ async def continuity(page):
     await page.set_viewport_size({"width": 1000, "height": 700})
     await check()
     return "시점 네 번, 드래그, 리사이즈 뒤 위치·들숨·47% 유지"
+
+
+async def hands(page):
+    await show(page)
+    await wait_hands(page)
+    await set_view(page, "back")
+    # Default: the grip is shown, with the opening slider live and the wah speed slider off.
+    await expect(page.locator('button[data-hand="hold"]')).to_have_attribute("aria-pressed", "true")
+    await expect(page.locator("#hand-status")).to_have_text("잡기")
+    await expect(page.locator("#hand-openness")).to_be_enabled()
+    await expect(page.locator("#hand-speed")).to_be_disabled()
+    await expect(page.locator("#state-summary")).to_contain_text("손 동작 잡기")
+    hold = await stage_shot(page, "hands-hold")
+
+    await set_hand(page, "hidden")
+    await expect(page.locator("#hand-openness")).to_be_disabled()
+    await page.wait_for_timeout(500)
+    hidden = await stage_shot(page, "hands-hidden")
+    assert visual_difference(hold, hidden) > .04, "showing the hands must change the stage clearly"
+    await set_hand(page, "hold")
+    await page.wait_for_timeout(500)
+    again = await stage_shot(page, "hands-hold-again")
+    assert visual_difference(hold, again) < .01, "hide and show must return to the same picture"
+
+    await set_hand(page, "open")
+    await expect(page.locator("#hand-openness")).to_have_value("100")
+    await page.wait_for_timeout(1200)
+    opened = await stage_shot(page, "hands-open")
+    assert visual_difference(hold, opened) > .01, "opening the cup must move the right hand"
+
+    await set_range(page, "#hand-openness", 40)
+    for mode in ("hidden", "hold", "open", "wah"):
+        await expect(page.locator(f'button[data-hand="{mode}"]')).to_have_attribute("aria-pressed", "false")
+    await expect(page.locator("#hand-status")).to_have_text("직접 조절")
+    await expect(page.locator("#hand-openness-value")).to_have_text("40%")
+    await page.wait_for_timeout(1200)
+    half = await stage_shot(page, "hands-manual")
+    assert visual_difference(hold, half) > .003 and visual_difference(opened, half) > .003
+
+    await set_hand(page, "wah")
+    await expect(page.locator("#hand-speed")).to_be_enabled()
+    await expect(page.locator("#hand-openness")).to_be_disabled()
+    await set_range(page, "#hand-speed", 2)
+    await expect(page.locator("#hand-speed-value")).to_have_text("2.0배")
+    moving = []
+    for index in range(4):
+        await page.wait_for_timeout(330)
+        moving.append(await stage_shot(page, f"hands-wah-{index}"))
+    delta = max(visual_difference(moving[i], moving[i + 1]) for i in range(3))
+    assert delta > .003, f"wah must keep animating (largest frame change {delta:.4f})"
+
+    # The head transparency slider and the view presets keep working with the hands on.
+    await set_transparency(page, 70)
+    await set_view(page, "left")
+    await set_view(page, "front")
+    await expect(page.locator("#hand-status")).to_have_text("와와")
+
+    # Chromatic has no hand pose: the controls say so and the stage shows no hands.
+    await select_model(page, "chromatic")
+    for mode in ("hidden", "hold", "open", "wah"):
+        await expect(page.locator(f'button[data-hand="{mode}"]')).to_be_disabled()
+    await expect(page.locator("#hand-openness")).to_be_disabled()
+    await expect(page.locator("#hand-speed")).to_be_disabled()
+    await expect(page.locator("#hand-status")).to_have_text("사용 불가")
+    await expect(page.locator("#hand-note")).to_contain_text("크로매틱")
+    await select_model(page, "diatonic")
+    await expect(page.locator('button[data-hand="wah"]')).to_have_attribute("aria-pressed", "true")
+    await expect(page.locator("#hand-speed")).to_be_enabled()
+    return "손 숨김/잡기/컵 열기/직접 조절/와와 전환과 슬라이더, 화면 변화, 크로매틱 비활성, 시점·투명도 공존"
 
 
 async def race_and_recovery(page):
@@ -267,7 +370,7 @@ async def keyboard_and_semantics(page):
     await page.locator('[data-category="chromatic"]').focus()
     await page.keyboard.press("Space")
     await wait_ready(page, "chromatic")
-    right = page.locator('[data-view="right"]')
+    right = page.locator('button[data-view="right"]')
     await right.focus()
     await page.keyboard.press("Enter")
     await expect(page.locator("#app")).to_have_attribute("data-view", "right")
@@ -310,13 +413,13 @@ async def keyboard_and_semantics(page):
 
 async def webgl_fallback(page, context):
     await page.add_init_script(
-        """() => {
+        """(() => {
           const original = HTMLCanvasElement.prototype.getContext;
           HTMLCanvasElement.prototype.getContext = function(kind, options) {
             if (/^(experimental-)?webgl2?$/.test(kind)) return null;
             return original.call(this, kind, options);
           };
-        }"""
+        })()"""
     )
     await page.goto(APP_URL, wait_until="domcontentloaded")
     await wait_ready(page)
@@ -329,6 +432,8 @@ async def webgl_fallback(page, context):
 
     actual = await context.new_page()
     await show(actual)
+    await wait_hands(actual)
+    before = await stage_shot(actual, "webgl-before-loss")
     outcome = await actual.locator("#viewer").evaluate(
         """canvas => {
           const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
@@ -343,8 +448,11 @@ async def webgl_fallback(page, context):
     await expect(actual.locator("#fallback")).to_be_visible()
     await actual.evaluate("window.haLostContext.restoreContext()")
     await expect(actual.locator("#fallback")).to_be_hidden()
+    await actual.wait_for_timeout(500)
+    after = await stage_shot(actual, "webgl-after-restore")
+    assert visual_difference(before, after) < .01, "the scene and the hands must come back after a lost context"
     await actual.close()
-    return "WebGL 미지원에서 텍스트 조작 유지, WEBGL_lose_context 손실·복구"
+    return "WebGL 미지원에서 텍스트 조작 유지, WEBGL_lose_context 손실·복구(손 포함 같은 화면)"
 
 
 
@@ -354,6 +462,14 @@ async def standalone_smoke(page, context):
     await page.goto(Path(STANDALONE).resolve().as_uri(), wait_until="domcontentloaded")
     await wait_ready(page)
     await expect(page.locator("#fallback")).to_be_hidden()
+    await wait_hands(page)
+    await set_view(page, "back")
+    with_hands = await stage_shot(page, "offline-hands")
+    await set_hand(page, "hidden")
+    await page.wait_for_timeout(500)
+    assert visual_difference(with_hands, await stage_shot(page, "offline-no-hands")) > .04, \
+        "the embedded hand asset did not render offline"
+    await set_hand(page, "hold")
     await set_view(page, "right")
     await select_position(page)
     await set_transparency(page, 100)
@@ -369,14 +485,14 @@ async def standalone_smoke(page, context):
     await page.locator("#stage").screenshot(path=second)
     assert visual_difference(first, second) > .005, "offline model change produced no visible geometry change"
     assert not [url for url in requests if url.startswith(("http:", "https:"))], requests
-    return "네트워크 오프라인 file:// 실행, 두 형상과 학습 조작, HTTP(S) 요청 없음"
+    return "네트워크 오프라인 file:// 실행, 내장 손 모델 렌더링, 두 형상과 학습 조작, HTTP(S) 요청 없음"
 
 
 async def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     records = []
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(executable_path=CHROMIUM)
+        browser = await playwright.chromium.launch(executable_path=CHROMIUM, args=CHROMIUM_ARGS)
         desktop = {"viewport": {"width": 1440, "height": 960}, "reduced_motion": "reduce"}
         desktop_motion = {**desktop, "reduced_motion": "no-preference"}
         mobile = {
@@ -387,6 +503,7 @@ async def main():
             ("V01-Desktop", desktop, lambda page, _: matrix(page, "desktop")),
             ("V01-Mobile", mobile, lambda page, _: matrix(page, "mobile")),
             ("V02", desktop_motion, lambda page, _: continuity(page)),
+            ("H13-Hands", desktop_motion, lambda page, _: hands(page)),
             ("V03/V06-Model", desktop, lambda page, _: race_and_recovery(page)),
             ("T09/V04", mobile, mobile_inputs),
             ("T10/V05", desktop, lambda page, _: keyboard_and_semantics(page)),

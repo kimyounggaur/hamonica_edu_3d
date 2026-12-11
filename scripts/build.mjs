@@ -6,24 +6,38 @@ const read = path => readFile(new URL(path, root), 'utf8')
 const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const escapeScript = code => code.replace(/<\/script/gi, '<\\/script')
 
-const [html, css, domain, anatomy, scene, app, modelFiles] = await Promise.all([
+const [html, css, domain, anatomy, scene, app, glb, hands, handsGl, modelFiles, handAsset] = await Promise.all([
   read('index.html'), read('styles.css'), read('domain.mjs'), read('anatomy.mjs'), read('scene.mjs'), read('app.mjs'),
-  readdir(new URL('models/', root))
+  read('glb.mjs'), read('hands.mjs'), read('hands-gl.mjs'),
+  readdir(new URL('models/', root)), readFile(new URL('assets/harmonica-hands-light.glb', root))
 ])
 const models = {}
 for (const file of modelFiles.filter(name => name.endsWith('.json'))) {
   const id = file.slice(0, -5)
   models[id] = validateModel(JSON.parse(await read('models/' + file)), id)
 }
+// Each module becomes a data: URL, innermost first. Every relative import must be rewritten.
+const link = (code, imports) => {
+  for (const [specifier, url] of Object.entries(imports)) {
+    if (!code.includes(`'${specifier}'`)) throw new Error(`${specifier} 가져오기를 찾을 수 없습니다.`)
+    code = code.replaceAll(`'${specifier}'`, url)
+  }
+  if (/from\s+'\.\//.test(code)) throw new Error('내장하지 못한 상대 경로 가져오기가 남아 있습니다.')
+  return code
+}
 const domainUrl = JSON.stringify(moduleUrl(domain))
-const sceneUrl = JSON.stringify(moduleUrl(scene.replace("'./domain.mjs'", domainUrl).replace("'./anatomy.mjs'", JSON.stringify(moduleUrl(anatomy)))))
-const source = app
-  .replace("'./domain.mjs'", domainUrl)
-  .replace("'./scene.mjs'", sceneUrl)
+const handsUrl = JSON.stringify(moduleUrl(link(hands, {'./glb.mjs': JSON.stringify(moduleUrl(glb))})))
+const handsGlUrl = JSON.stringify(moduleUrl(link(handsGl, {'./hands.mjs': handsUrl})))
+const sceneUrl = JSON.stringify(moduleUrl(link(scene, {
+  './domain.mjs': domainUrl, './anatomy.mjs': JSON.stringify(moduleUrl(anatomy)),
+  './hands.mjs': handsUrl, './hands-gl.mjs': handsGlUrl
+})))
+const source = link(app, {'./domain.mjs': domainUrl, './hands.mjs': handsUrl, './scene.mjs': sceneUrl})
 const portable = html
   .replace('<link rel="stylesheet" href="./styles.css">', () => '<style>\n' + css + '</style>')
   .replace('<script type="module" src="./app.mjs"></script>', () =>
     '<script type="application/json" id="offline-models">' + JSON.stringify(models).replaceAll('<', '\\u003c') +
+    '</script>\n  <script type="application/octet-stream" id="offline-hands">' + handAsset.toString('base64') +
     '</script>\n  <script type="module">\n' + escapeScript(source) + '</script>')
 const dist = new URL('dist/', root)
 await mkdir(dist, {recursive: true})

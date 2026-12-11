@@ -6,7 +6,7 @@
   "engines": {"node": ">=22"},
   "scripts": {
     "dev": "python3 scripts/serve.py",
-    "check": "node --check app.mjs && node --check domain.mjs && node --check anatomy.mjs && node --check scene.mjs && node --check scripts/build.mjs",
+    "check": "node --check app.mjs && node --check domain.mjs && node --check anatomy.mjs && node --check scene.mjs && node --check glb.mjs && node --check hands.mjs && node --check hands-gl.mjs && node --check scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
     "build": "node scripts/build.mjs"
   }

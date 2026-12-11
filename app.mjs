@@ -1,4 +1,5 @@
-import {BREATHS, CATEGORIES, createStudy, getLearningResult, getPosition, validateModel} from './domain.mjs'
+import {BREATHS, CATEGORIES, HAND_MODES, createStudy, getHandView, getLearningResult, getPosition, supportsHands, validateModel} from './domain.mjs'
+import {loadHandAsset} from './hands.mjs'
 import {Viewer} from './scene.mjs'
 
 const node = id => document.getElementById(id)
@@ -20,6 +21,9 @@ const resultLabel = node('note-label')
 const resultBody = node('learning-result')
 const learningLive = node('learning-live')
 const stateSummary = node('state-summary')
+const handButtons = [...document.querySelectorAll('[data-hand]')]
+const handOpenness = node('hand-openness')
+const handSpeed = node('hand-speed')
 const categoryButtons = [...document.querySelectorAll('[data-category]')]
 const presetButtons = [...document.querySelectorAll('[data-view]:is(button)')]
 const breathButtons = {blow: node('breath-blow'), draw: node('breath-draw')}
@@ -33,9 +37,12 @@ let sceneModel = null
 let scenePosition
 let sceneTransparency
 let lastState = null
+let handAsset = null
+let handStatus = 'loading'
 const lifecycle = new AbortController()
 let viewerKeys = new AbortController()
 
+const offlineHands = node('offline-hands')
 const offlineSource = node('offline-models')
 const offlineModels = offlineSource ? JSON.parse(offlineSource.textContent) : null
 const study = createStudy({
@@ -69,6 +76,7 @@ function renderScene(state, position) {
     viewer.setTransparency(state.transparency)
     sceneTransparency = state.transparency
   }
+  viewer.setHands(getHandView(state))
 }
 
 function updateStageStatus(state) {
@@ -114,14 +122,42 @@ function openViewer(retry = false) {
     viewer = new Viewer(canvas, {
       onViewChange: setView,
       onFailure: () => setViewerAvailability('3D 장면에 연결할 수 없습니다.'),
-      onRestore: () => setViewerAvailability()
+      onRestore: () => setViewerAvailability(),
+      onHandsStatus: status => {
+        handStatus = status
+        renderHands(study.getState())
+      }
     })
+    if (handAsset) viewer.setHandAsset(handAsset)
     setViewerAvailability()
     const state = study.getState()
     renderScene(state, getPosition(state))
   } catch {
     setViewerAvailability('이 환경에서는 3D 장면을 표시할 수 없습니다.')
   }
+}
+
+function renderHands(state) {
+  const {model, handMode, handOpenness: openness, handSpeed: speed, loadState} = state
+  const supported = supportsHands(model)
+  const usable = loadState === 'ready' && supported && handStatus !== 'error'
+  for (const button of handButtons) {
+    button.disabled = !usable
+    button.setAttribute('aria-pressed', String(usable && button.dataset.hand === handMode))
+  }
+  handOpenness.disabled = !usable || handMode === 'wah' || handMode === 'hidden'
+  handOpenness.value = String(openness)
+  handOpenness.setAttribute('aria-valuetext', `${Math.round(openness)}%`)
+  setText(node('hand-openness-value'), `${Math.round(openness)}%`)
+  handSpeed.disabled = !usable || handMode !== 'wah'
+  handSpeed.value = String(speed)
+  setText(node('hand-speed-value'), `${speed.toFixed(1)}배`)
+  handSpeed.setAttribute('aria-valuetext', `${speed.toFixed(1)}배`)
+  setText(node('hand-status'), usable ? HAND_MODES[handMode].label : '사용 불가')
+  setText(node('hand-note'), loadState === 'ready' && !supported ? '크로매틱용 손 자세는 아직 없어 손을 숨겼습니다. 다이아토닉이나 블루스에서 볼 수 있어요.' :
+    handStatus === 'error' ? '손 모델을 불러오지 못했습니다. 입술과 취구 관찰은 그대로 쓸 수 있어요.' :
+      handStatus === 'loading' ? '손 모델을 불러오는 중입니다.' :
+        HAND_MODES[handMode].description + (handMode === 'hidden' ? '' : ' 손에 입술이 가려지면 숨김을 눌러 보세요.'))
 }
 
 function render(state) {
@@ -188,11 +224,12 @@ function render(state) {
     resultText = `미검증 · ${position && breath !== 'none' ? resultText : '실제 모델의 규격과 음 배열 확인이 필요합니다.'}`
   }
   setText(resultBody, resultText)
-  setText(stateSummary, `${model?.title ?? '악기 미선택'}. ${ready ? '' : statusText + '. '}${position && ready ? position.label : '위치 미선택'}. ${ready && instruction ? instruction.label : '호흡 미선택'}. 얼굴 투명도 ${transparency}%. ${resultNames[result.kind]}. ${resultText}`)
+  setText(stateSummary, `${model?.title ?? '악기 미선택'}. ${ready ? '' : statusText + '. '}${position && ready ? position.label : '위치 미선택'}. ${ready && instruction ? instruction.label : '호흡 미선택'}. 얼굴 투명도 ${transparency}%. ${supportsHands(model) && ready ? `손 동작 ${HAND_MODES[state.handMode].label}. ` : ''}${resultNames[result.kind]}. ${resultText}`)
   if (prior && ready && (prior.breath !== breath || prior.positionId !== state.positionId)) {
     setText(learningLive, `${positionLabel.textContent.replace(/\.$/, '')}. ${instruction?.label ?? '호흡 미선택'}. ${resultText}`)
   }
   updateStageStatus(state)
+  renderHands(state)
   renderScene(state, position)
   lastState = state
 }
@@ -214,6 +251,11 @@ listen(modelRetry, 'click', () => study.retry())
 listen(viewerRetry, 'click', () => openViewer(true))
 listen(slider, 'input', () => study.setTransparency(slider.valueAsNumber))
 listen(headSlider, 'input', () => study.setTransparency(headSlider.valueAsNumber))
+for (const button of handButtons) {
+  listen(button, 'click', () => study.selectHandMode(button.dataset.hand))
+}
+listen(handOpenness, 'input', () => study.setHandOpenness(handOpenness.valueAsNumber))
+listen(handSpeed, 'input', () => study.setHandSpeed(handSpeed.valueAsNumber))
 listen(positions, 'change', () => study.selectPosition(positions.value || null))
 const turns = {ArrowLeft: [-0.16, 0], ArrowRight: [0.16, 0], ArrowUp: [0, 0.14], ArrowDown: [0, -0.14]}
 function turnWithKeys(event) {
@@ -254,3 +296,10 @@ listen(window, 'pagehide', event => {
 render(study.getState())
 openViewer()
 study.selectCategory('diatonic')
+loadHandAsset({base64: offlineHands?.textContent}).then(asset => {
+  handAsset = asset
+  viewer?.setHandAsset(asset)
+}, () => {
+  handStatus = 'error'
+  renderHands(study.getState())
+})

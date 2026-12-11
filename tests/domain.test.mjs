@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  CATEGORIES, createStudy, faceOpacity, getLearningResult, getPosition, validateModel,
+  CATEGORIES, HAND_MODES, HAND_SPEED, createStudy, faceOpacity, getHandView, getLearningResult, getPosition,
+  supportsHands, validateModel,
 } from '../domain.mjs';
 
 const compact = await readFixture('compact-study');
@@ -256,4 +257,82 @@ test('T08 · data failure keeps state safe, retry restores it, and disposal igno
   next.resolve(structuredClone(compact));
   await late;
   assert.equal(changes.length, count);
+});
+
+test('H12 · hands belong to the diatonic grip only, and the view they describe is always valid', () => {
+  assert.equal(supportsHands(compact), true);
+  for (const model of [slide, null, undefined, {}]) assert.equal(supportsHands(model), false);
+  const base = { model: compact, handMode: 'hold', handOpenness: 0, handSpeed: 1 };
+  assert.deepEqual(getHandView(base), { visible: true, mode: 'hold', openness: 0, speed: 1 });
+  assert.deepEqual(getHandView({ ...base, handMode: 'wah', handSpeed: 1.5 }), { visible: true, mode: 'wah', openness: 0, speed: 1.5 });
+  assert.equal(getHandView({ ...base, handMode: 'hidden' }).visible, false);
+  assert.equal(getHandView({ ...base, handMode: 'hidden' }).mode, 'hold', 'the renderer never sees "hidden" as a motion');
+  for (const model of [slide, null]) assert.equal(getHandView({ ...base, model }).visible, false);
+  assert.equal(getHandView({ ...base, handMode: 'bogus' }).mode, 'hold');
+  assert.equal(getHandView({ ...base, handMode: 'manual', handOpenness: 40 }).openness, 0.4);
+  assert.equal(getHandView({ ...base, handOpenness: 250 }).openness, 1);
+  assert.equal(getHandView({ ...base, handOpenness: -4 }).openness, 0);
+  for (const bad of [NaN, undefined, 'x']) assert.equal(getHandView({ ...base, handOpenness: bad }).openness, 0);
+  assert.equal(getHandView({ ...base, handSpeed: 9 }).speed, HAND_SPEED.max);
+  assert.equal(getHandView({ ...base, handSpeed: 0 }).speed, HAND_SPEED.min);
+  assert.equal(getHandView({ ...base, handSpeed: undefined }).speed, HAND_SPEED.default);
+  assert.deepEqual(Object.keys(HAND_MODES), ['hidden', 'hold', 'open', 'wah', 'manual']);
+  assert.ok(Object.values(HAND_MODES).every(mode => mode.label && mode.description));
+  assert.deepEqual([HAND_SPEED.min, HAND_SPEED.max, HAND_SPEED.default], [0.5, 2, 1]);
+});
+
+test('H12 · study state: hold and open set the cup, the slider takes over, and speed stays in range', async () => {
+  const changes = [];
+  const app = study({ onChange: state => changes.push(state) });
+  await app.selectCategory('diatonic');
+  const hands = () => {
+    const { handMode, handOpenness, handSpeed } = app.getState();
+    return [handMode, handOpenness, handSpeed];
+  };
+  assert.deepEqual(hands(), ['hold', 0, 1], 'the grip is shown by default');
+
+  assert.equal(app.selectHandMode('open'), true);
+  assert.deepEqual(hands(), ['open', 100, 1]);
+  assert.equal(app.setHandOpenness(35), true);
+  assert.deepEqual(hands(), ['manual', 35, 1], 'dragging the slider takes over from any mode');
+  assert.equal(app.selectHandMode('wah'), true);
+  assert.deepEqual(hands(), ['wah', 35, 1], 'wah leaves the slider value alone');
+  assert.equal(app.setHandSpeed(1.6), true);
+  assert.equal(app.selectHandMode('hidden'), true);
+  assert.deepEqual(hands(), ['hidden', 35, 1.6]);
+  assert.equal(app.selectHandMode('hold'), true);
+  assert.deepEqual(hands(), ['hold', 0, 1.6]);
+
+  const count = changes.length;
+  for (const mode of ['manual', 'bogus', undefined, 3]) assert.equal(app.selectHandMode(mode), false);
+  for (const value of [NaN, Infinity, undefined, '5']) {
+    assert.equal(app.setHandOpenness(value), false, `openness ${String(value)}`);
+    assert.equal(app.setHandSpeed(value), false, `speed ${String(value)}`);
+  }
+  assert.deepEqual(hands(), ['hold', 0, 1.6], 'rejected values change nothing');
+  assert.equal(app.setHandOpenness(300), true);
+  assert.equal(app.getState().handOpenness, 100);
+  assert.equal(app.setHandOpenness(-5), true);
+  assert.equal(app.getState().handOpenness, 0);
+  assert.equal(app.setHandSpeed(9), true);
+  assert.equal(app.getState().handSpeed, 2);
+  assert.equal(app.setHandSpeed(0), true);
+  assert.equal(app.getState().handSpeed, 0.5);
+  assert.ok(changes.length > count);
+
+  // The hand choice survives switching instruments, but only the diatonic model shows hands.
+  app.selectHandMode('wah');
+  await app.selectCategory('chromatic');
+  assert.equal(app.getState().handMode, 'wah');
+  assert.equal(getHandView(app.getState()).visible, false);
+  await app.selectCategory('blues');
+  assert.equal(getHandView(app.getState()).visible, true, 'blues reuses the diatonic body');
+  assert.equal(getHandView(app.getState()).mode, 'wah');
+
+  const settled = changes.length;
+  app.dispose();
+  assert.equal(app.selectHandMode('open'), false);
+  assert.equal(app.setHandOpenness(10), false);
+  assert.equal(app.setHandSpeed(1), false);
+  assert.equal(changes.length, settled, 'a disposed study stays silent');
 });

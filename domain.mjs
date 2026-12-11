@@ -38,6 +38,7 @@
  * @property {string|null} defaultPositionId
  */
 /** @typedef {{id:CategoryId,label:string,modelId:string,alias:boolean}} Category */
+/** @typedef {'hidden'|'hold'|'open'|'wah'|'manual'} HandMode */
 /**
  * @typedef {object} StudyState
  * @property {CategoryId|null} categoryId
@@ -48,6 +49,9 @@
  * @property {string|null} positionId
  * @property {Breath} breath
  * @property {number} transparency
+ * @property {HandMode} handMode
+ * @property {number} handOpenness cup opening in percent (0 closed, 100 open); used by hold, open and manual
+ * @property {number} handSpeed wah speed, 0.5 to 2 cycles per second
  * @property {Record<string,string>} mechanismState
  * @property {string} notice
  */
@@ -63,6 +67,30 @@ export const BREATHS = Object.freeze({
   blow: Object.freeze({label:'날숨 · 불기', description:'입에서 하모니카 쪽으로 숨을 내쉽니다.'}),
   draw: Object.freeze({label:'들숨 · 들이마시기', description:'하모니카를 통해 숨을 들이마십니다.'}),
 })
+
+/** Hand poses come from one asset: left hand holds, right hand cups the back. 'manual' is the slider. */
+export const HAND_MODES = Object.freeze({
+  hidden: Object.freeze({label:'숨김', description:'손을 숨기고 입술과 취구만 봅니다.'}),
+  hold: Object.freeze({label:'잡기', description:'왼손으로 하모니카를 잡고 오른손으로 뒤를 막은 기본 자세입니다.'}),
+  open: Object.freeze({label:'컵 열기', description:'오른손을 바깥쪽으로 열어 소리가 나오는 길을 엽니다.'}),
+  wah: Object.freeze({label:'와와', description:'컵을 닫았다가 여는 동작을 반복합니다. 속도를 바꿔 연습해 보세요.'}),
+  manual: Object.freeze({label:'직접 조절', description:'슬라이더로 컵이 열린 정도를 직접 정합니다.'}),
+})
+export const HAND_SPEED = Object.freeze({min:0.5, max:2, step:0.1, default:1})
+
+/** The hand asset is a ten-hole grip, so only the diatonic model (and its blues alias) shows it. */
+export const supportsHands = model => model?.family === 'diatonic'
+
+/** What the renderer should show, derived from the study state. openness is 0..1. */
+export function getHandView({model, handMode, handOpenness, handSpeed}) {
+  const mode = Object.hasOwn(HAND_MODES, handMode) ? handMode : 'hold'
+  return {
+    visible: mode !== 'hidden' && supportsHands(model),
+    mode: mode === 'hidden' ? 'hold' : mode,
+    openness: Math.max(0, Math.min(100, Number.isFinite(handOpenness) ? handOpenness : 0)) / 100,
+    speed: Math.max(HAND_SPEED.min, Math.min(HAND_SPEED.max, Number.isFinite(handSpeed) ? handSpeed : HAND_SPEED.default)),
+  }
+}
 
 const verificationFields = /** @type {const} */ (['geometry','noteMapping','notation','contactModel'])
 const verificationStatuses = new Set(['unspecified','provisional','checked','conflict'])
@@ -248,7 +276,8 @@ export function createStudy({load = loadModel, onChange = () => {}} = {}) {
   /** @type {StudyState} */
   let state = Object.freeze({
     categoryId:null, requestedCategoryId:null, model:null, loadState:'idle', error:null,
-    positionId:null, breath:'none', transparency:0, mechanismState:Object.freeze({}), notice:'',
+    positionId:null, breath:'none', transparency:0, handMode:'hold', handOpenness:0, handSpeed:HAND_SPEED.default,
+    mechanismState:Object.freeze({}), notice:'',
   })
   /** @type {AbortController|null} */
   let pendingRequest = null
@@ -326,6 +355,24 @@ export function createStudy({load = loadModel, onChange = () => {}} = {}) {
     setTransparency(percent) {
       if (disposed || !Number.isFinite(percent)) return false
       commit({transparency:Math.max(0, Math.min(100, percent))})
+      return true
+    },
+    /** @param {Exclude<HandMode,'manual'>} mode  hold and open also move the opening slider to 0 and 100 */
+    selectHandMode(mode) {
+      if (disposed || !['hidden','hold','open','wah'].includes(mode)) return false
+      commit({handMode:mode, handOpenness:mode === 'hold' ? 0 : mode === 'open' ? 100 : state.handOpenness})
+      return true
+    },
+    /** Dragging the opening slider takes over from any mode. @param {number} percent */
+    setHandOpenness(percent) {
+      if (disposed || !Number.isFinite(percent)) return false
+      commit({handMode:'manual', handOpenness:Math.max(0, Math.min(100, percent))})
+      return true
+    },
+    /** @param {number} speed cycles per second */
+    setHandSpeed(speed) {
+      if (disposed || !Number.isFinite(speed)) return false
+      commit({handSpeed:Math.max(HAND_SPEED.min, Math.min(HAND_SPEED.max, speed))})
       return true
     },
     dispose() {

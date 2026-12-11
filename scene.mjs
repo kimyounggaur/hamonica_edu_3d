@@ -1,5 +1,7 @@
 import { faceOpacity } from './domain.mjs';
 import { details, lipMeshes } from './anatomy.mjs';
+import { HandScene, handScale } from './hands.mjs';
+import { HandRenderer, decodeHandTextures } from './hands-gl.mjs';
 
 const PI = Math.PI;
 const TAU = PI * 2;
@@ -17,6 +19,7 @@ const INITIAL_PITCH = 0.12;
 const FOV = 0.59;
 const CAMERA_TARGET = [0, 1.02, 0.13];
 const PRESET_DURATION = 220;
+const HAND_FIT_DURATION = 0.3;
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const add = (a, b) => a.map((n, i) => n + b[i]);
@@ -31,18 +34,24 @@ export function cameraDirection(yaw, pitch) {
   return [h * Math.sin(yaw), Math.sin(pitch), h * Math.cos(yaw)];
 }
 
-export function calculateView(direction, aspect, width = 6.35, contact = [0, 0, 0]) {
-  const target = [...CAMERA_TARGET];
+/** Boxes the camera must keep in view: the instrument, the moving portrait, and anything extra (the hands). */
+function fitBoxes(width, contact, extraBounds = []) {
+  return [
+    [[-width / 2 - 0.12, -0.70, -2.1], [width / 2 + 0.65, 0.70, 0.25]],
+    [add(contact, [-1.68, -0.87, -0.40]), add(contact, [1.68, 3.48, 2.85])],
+    ...extraBounds,
+  ];
+}
+
+export function calculateView(direction, aspect, width = 6.35, contact = [0, 0, 0], extraBounds = [], center = CAMERA_TARGET) {
+  const target = [...center];
   const up = [...CAMERA_UP];
   const forward = unit(direction);
   const right = unit(cross(up, forward));
   const vertical = cross(forward, right);
   const tan = Math.tan(FOV / 2) * 0.91;
   // Fit both the instrument and the moving portrait, including hair at outer holes.
-  const bounds = [
-    [[-width / 2 - 0.12, -0.70, -2.1], [width / 2 + 0.65, 0.70, 0.25]],
-    [add(contact, [-1.68, -0.87, -0.40]), add(contact, [1.68, 3.48, 2.85])],
-  ];
+  const bounds = fitBoxes(width, contact, extraBounds);
   let distance = 0;
   for (const [lo, hi] of bounds) {
     for (const x of [lo[0], hi[0]]) for (const y of [lo[1], hi[1]]) for (const z of [lo[2], hi[2]]) {
@@ -404,13 +413,24 @@ function upload(gl, meshes) {
   });
 }
 
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
 export class Viewer {
-  constructor(canvas, { onViewChange = () => {}, onFailure = () => {}, onRestore = () => {} } = {}) {
+  constructor(canvas, { onViewChange = () => {}, onFailure = () => {}, onRestore = () => {}, onHandsStatus = () => {} } = {}) {
     this.canvas = canvas;
     this.onViewChange = onViewChange;
     this.onFailure = onFailure;
     this.onRestore = onRestore;
+    this.onHandsStatus = onHandsStatus;
     this.model = null;
+    this.handAsset = null;
+    this.hands = null;
+    this.handGl = null;
+    this.handBitmaps = null;
+    this.handRequest = 0;
+    this.handOptions = { visible: false, mode: 'hold', speed: 1, openness: 0 };
+    this.handFit = 0;
+    this.handClock = null;
     this.position = null;
     this.transparency = 0;
     this.yaw = INITIAL_YAW;
@@ -436,6 +456,7 @@ export class Viewer {
     this.face = upload(this.gl, details());
     this.instrument = [];
     this.lips = [];
+    this.handGl = null; // after a lost context the old GPU objects are gone; attachHands() rebuilds them
     if (this.model) this.rebuildModel();
   }
 
@@ -477,6 +498,7 @@ export class Viewer {
       try {
         this.initialize();
         this.lost = false;
+        this.attachHands();
         this.onRestore();
         this.redraw();
       } catch (error) {
@@ -502,6 +524,112 @@ export class Viewer {
     this.position = null;
     if (!this.lost) this.rebuildModel();
     this.redraw();
+  }
+
+  /**
+   * Give the viewer the parsed hand asset (or null). The CPU rig is built at once; the skin textures
+   * decode in the background and the hands appear as soon as they are on the GPU.
+   */
+  setHandAsset(asset) {
+    if (this.handAsset === asset) return;
+    this.handRequest += 1;
+    this.handAsset = asset;
+    this.handGl?.dispose();
+    this.handGl = null;
+    this.closeHandBitmaps();
+    this.hands = null;
+    this.handClock = null;
+    if (asset) {
+      try {
+        this.hands = new HandScene(asset, { smooth: !reducedMotion() });
+        this.applyHandOptions();
+      } catch (error) {
+        this.handAsset = null;
+        this.onHandsStatus('error', error);
+        return;
+      }
+      this.onHandsStatus('loading');
+      const request = this.handRequest;
+      decodeHandTextures(asset).then(bitmaps => {
+        if (this.disposed || request !== this.handRequest) {
+          for (const bitmap of Object.values(bitmaps)) bitmap.close?.();
+          return;
+        }
+        this.handBitmaps = bitmaps;
+        this.attachHands();
+        this.redraw();
+      }, error => {
+        if (!this.disposed && request === this.handRequest) this.onHandsStatus('error', error);
+      });
+    }
+    this.redraw();
+  }
+
+  /** @param {{visible?:boolean, mode?:'hold'|'open'|'wah'|'manual', speed?:number, openness?:number}} options */
+  setHands(options = {}) {
+    const next = { ...this.handOptions };
+    for (const key of Object.keys(next)) if (options[key] !== undefined) next[key] = options[key];
+    if (Object.keys(next).every(key => next[key] === this.handOptions[key])) return;
+    this.handOptions = next;
+    this.applyHandOptions();
+    this.redraw();
+  }
+
+  applyHandOptions() {
+    if (!this.hands) return;
+    const { mode, speed, openness } = this.handOptions;
+    this.hands.motion.smooth = !reducedMotion();
+    this.hands.configure({ mode, speed, manual: openness });
+  }
+
+  /** True once the hands are requested, the model supports them and their textures are on the GPU. */
+  get handsShown() {
+    return Boolean(this.handOptions.visible && this.hands && this.model && this.handGl?.ready);
+  }
+
+  attachHands() {
+    if (this.lost || !this.hands || !this.handBitmaps || this.handGl) return;
+    try {
+      this.handGl = new HandRenderer(this.gl, this.hands);
+      this.handGl.setTextures(this.handBitmaps);
+      this.onHandsStatus('ready');
+    } catch (error) {
+      this.handGl?.dispose();
+      this.handGl = null;
+      this.onHandsStatus('error', error);
+    }
+  }
+
+  closeHandBitmaps() {
+    for (const bitmap of Object.values(this.handBitmaps ?? {})) bitmap.close?.();
+    this.handBitmaps = null;
+  }
+
+  /** Scene-space box around both hands, with the hands anchored to the mouthpiece face. */
+  handBounds() {
+    const { width, mouthpieceZ } = this.model.geometry;
+    const [lo, hi] = this.hands.sceneBounds(handScale(width));
+    return [add(lo, [0, 0, mouthpieceZ]), add(hi, [0, 0, mouthpieceZ])];
+  }
+
+  /** Steps the cup motion and the camera framing. Returns true while either is still moving. */
+  advanceHands(time) {
+    if (!this.hands) {
+      this.handClock = null;
+      return false;
+    }
+    const dt = this.handClock === null ? 0 : Math.max(0, time - this.handClock) / 1000;
+    this.handClock = time;
+    const shown = this.handsShown;
+    const target = shown ? 1 : 0;
+    if (this.handFit !== target) {
+      const step = reducedMotion() ? 1 : dt / HAND_FIT_DURATION;
+      this.handFit = step >= Math.abs(target - this.handFit) ? target : this.handFit + Math.sign(target - this.handFit) * step;
+    }
+    let moving = this.handFit !== target;
+    if (shown && this.hands.update(dt)) moving = true;
+    if (!moving) this.handClock = null;
+    return moving;
   }
 
   setPosition(position) {
@@ -578,8 +706,9 @@ export class Viewer {
     this.drawFrame = requestAnimationFrame(time => {
       this.drawFrame = null;
       this.advanceMotion(time);
+      const handsMoving = this.advanceHands(time);
       this.draw();
-      if (this.motion) this.redraw();
+      if (this.motion || handsMoving) this.redraw();
     });
   }
 
@@ -608,7 +737,20 @@ export class Viewer {
     const direction = this.preset ? PRESETS[this.preset] : cameraDirection(this.yaw, this.pitch);
     const contact = this.position?.contact;
     const offset = contact ?? [0, 0, this.model.geometry.mouthpieceZ + 0.44];
-    const view = calculateView(direction, aspect, this.model.geometry.width, offset);
+    const { width } = this.model.geometry;
+    let view = calculateView(direction, aspect, width, offset);
+    if (this.hands && this.handFit > 0) {
+      // Ease the framing out (and re-center it) to include both hands, so showing or hiding them never jumps.
+      const boxes = fitBoxes(width, offset, [this.handBounds()]);
+      const lo = [0, 1, 2].map(axis => Math.min(...boxes.map(box => box[0][axis])));
+      const hi = [0, 1, 2].map(axis => Math.max(...boxes.map(box => box[1][axis])));
+      const wide = calculateView(direction, aspect, width, offset, boxes.slice(2), scale(add(lo, hi), 0.5));
+      const eased = this.handFit * this.handFit * (3 - 2 * this.handFit);
+      const mix = (a, b) => a.map((n, i) => n + (b[i] - n) * eased);
+      const target = mix(view.target, wide.target);
+      const distance = view.distance + (wide.distance - view.distance) * eased;
+      view = { ...view, target, distance, eye: add(target, scale(unit(direction), distance)) };
+    }
     const matrices = cameraMatrices(view, aspect);
     const opacity = faceOpacity(this.transparency);
 
@@ -621,6 +763,15 @@ export class Viewer {
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.paint(this.instrument, [0, 0, 0], 1);
     this.paint(this.lips, offset, 1);
+    if (this.handsShown) {
+      const { width, mouthpieceZ } = this.model.geometry;
+      if (this.handGl.draw({ ...matrices, eye: view.eye, scale: handScale(width), offset: [0, 0, mouthpieceZ] })) {
+        // Back to the shared program's state for the portrait pass.
+        gl.useProgram(shader.program);
+        gl.enableVertexAttribArray(shader.position);
+        gl.enableVertexAttribArray(shader.normal);
+      }
+    }
 
     if (opacity > 0) {
       if (opacity < 1) {
@@ -666,7 +817,10 @@ export class Viewer {
       this.canvas.releasePointerCapture(this.drag.id);
     }
     this.canvas.classList.remove('is-dragging');
+    this.handRequest += 1;
+    this.closeHandBitmaps();
     if (!this.lost) {
+      this.handGl?.dispose();
       this.release(this.face);
       this.release(this.lips);
       this.release(this.instrument);
