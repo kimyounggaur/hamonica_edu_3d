@@ -9,8 +9,8 @@
   "tuning": null,
   "geometry": {
     "width": 6.35,
-    "height": 0.88,
-    "depth": 1.55,
+    "height": 1.25,
+    "depth": 1.68,
     "mouthpieceZ": 0,
     "hasSlide": false,
     "cover": "rounded",
