@@ -411,6 +411,18 @@ async def keyboard_and_semantics(page):
     return "키보드 악기→시점→자유회전→투명도→위치→날숨, 접근성 트리 이름·상태"
 
 
+async def first_screen(page, device):
+    """The 3D scene is the first block below the header, so it has to start on the first screen."""
+    await show(page)
+    viewport = page.viewport_size
+    scene = await page.locator("#viewer").bounding_box()
+    intro = await page.locator(".intro").bounding_box()
+    assert scene["y"] < intro["y"], "the 3D scene must come before the introduction"
+    assert 0 <= scene["y"] < viewport["height"], "the 3D scene must start on the first screen"
+    await page.screenshot(path=OUTPUT / f"first-screen-{device}.png")
+    return f"첫 화면({device})에서 3D 장면이 소개보다 위에서 시작"
+
+
 async def webgl_fallback(page, context):
     await page.add_init_script(
         """(() => {
@@ -507,6 +519,8 @@ async def main():
             ("V03/V06-Model", desktop, lambda page, _: race_and_recovery(page)),
             ("T09/V04", mobile, mobile_inputs),
             ("T10/V05", desktop, lambda page, _: keyboard_and_semantics(page)),
+            ("H14-First-Desktop", desktop, lambda page, _: first_screen(page, "desktop")),
+            ("H14-First-Mobile", mobile, lambda page, _: first_screen(page, "mobile")),
             ("V06-WebGL", desktop, webgl_fallback),
         ]
         if STANDALONE:

@@ -75,27 +75,6 @@
     </div>
   </header>
   <main id="app" class="shell" data-model="" data-load="idle" data-view="free">
-    <header class="intro">
-      <div class="intro-copy">
-        <div class="eyebrow"><span></span> 3D 하모니카 학습실</div>
-        <h1>입술과 취구 살펴보기</h1>
-        <p>하모니카를 돌려 입술이 닿는 위치를 보고, 날숨과 들숨의 차이를 익혀요.</p>
-      </div>
-      <span class="status-chip"><span></span> 시각·조작 시제품</span>
-    </header>
-    <section class="instrument-strip" aria-labelledby="instrument-heading">
-      <div class="instrument-label"><h2 id="instrument-heading">악기 종류</h2><span>형상 비교</span></div>
-      <div id="categories" class="categories" role="group" aria-label="악기 종류">
-        <button type="button" data-category="diatonic" aria-pressed="true">다이아토닉</button>
-        <button type="button" data-category="chromatic" aria-pressed="false">크로매틱</button>
-        <button type="button" data-category="blues" aria-pressed="false">블루스</button>
-      </div>
-      <div class="model-wrap">
-        <span id="model-status" role="status">임시 모델 불러오는 중</span>
-        <button type="button" id="model-retry" class="plain-button" hidden>다시 시도</button>
-      </div>
-    </section>
-
     <div class="workspace">
       <section class="viewer-card" aria-labelledby="viewer-heading">
         <div id="stage" class="stage">
@@ -161,6 +140,27 @@
       </section>
 
     </div>
+
+    <header class="intro">
+      <div class="intro-copy">
+        <div class="eyebrow"><span></span> 3D 하모니카 학습실</div>
+        <h1>입술과 취구 살펴보기</h1>
+        <p>하모니카를 돌려 입술이 닿는 위치를 보고, 날숨과 들숨의 차이를 익혀요.</p>
+      </div>
+      <span class="status-chip"><span></span> 시각·조작 시제품</span>
+    </header>
+    <section class="instrument-strip" aria-labelledby="instrument-heading">
+      <div class="instrument-label"><h2 id="instrument-heading">악기 종류</h2><span>형상 비교</span></div>
+      <div id="categories" class="categories" role="group" aria-label="악기 종류">
+        <button type="button" data-category="diatonic" aria-pressed="true">다이아토닉</button>
+        <button type="button" data-category="chromatic" aria-pressed="false">크로매틱</button>
+        <button type="button" data-category="blues" aria-pressed="false">블루스</button>
+      </div>
+      <div class="model-wrap">
+        <span id="model-status" role="status">임시 모델 불러오는 중</span>
+        <button type="button" id="model-retry" class="plain-button" hidden>다시 시도</button>
+      </div>
+    </section>
     <p id="state-summary" class="sr-only"></p>
     <p id="learning-live" class="sr-only" role="status"></p>
 

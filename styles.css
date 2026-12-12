@@ -55,7 +55,7 @@ h1 { font-size: clamp(27px, 3.45vw, 43px); line-height: 1.18; font-weight: 850; 
 .categories button[aria-busy="true"] { outline: 1px dashed #7566c6; outline-offset: -3px; }
 .model-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 9px; margin-left: auto; min-width: 0; color: var(--muted); font-size: 12px; font-weight: 650; line-height: 1.5; word-break: keep-all; }
 .plain-button { background: var(--violet-soft); color: var(--violet); }
-.workspace { display: block; }
+.workspace { display: block; margin-bottom: 21px; }
 .viewer-card, .guide { min-width: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 17px; box-shadow: 0 7px 22px #26306507; }
 .viewer-card { overflow: hidden; }
 .stage {
