@@ -1,0 +1,712 @@
+{
+ "cup-50": {
+  "file": "cup-50.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 13786
+ },
+ "drag-right": {
+  "file": "drag-right.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 14266
+ },
+ "first-screen": {
+  "file": "first-screen.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10946,
+  "marks": {
+   "title": [
+    24,
+    28,
+    148,
+    28
+   ],
+   "badge": [
+    846,
+    23,
+    90,
+    39
+   ],
+   "hint": [
+    23,
+    563,
+    182,
+    23
+   ],
+   "legend": [
+    846,
+    563,
+    91,
+    23
+   ]
+  }
+ },
+ "frame-hidden": {
+  "file": "frame-hidden.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10202
+ },
+ "hand-hold": {
+  "file": "hand-hold.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 13272
+ },
+ "hand-open": {
+  "file": "hand-open.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 14196
+ },
+ "inst-chromatic": {
+  "file": "inst-chromatic.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10340
+ },
+ "inst-diatonic": {
+  "file": "inst-diatonic.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 8250
+ },
+ "menu-breath": {
+  "file": "menu-breath.webp",
+  "width": 780,
+  "height": 611,
+  "bytes": 20072,
+  "marks": {
+   "blow": [
+    146,
+    414,
+    279,
+    98
+   ],
+   "draw": [
+    439,
+    414,
+    279,
+    98
+   ],
+   "hint": [
+    146,
+    524,
+    572,
+    33
+   ],
+   "value": [
+    223,
+    247,
+    44,
+    34
+   ]
+  }
+ },
+ "menu-explain": {
+  "file": "menu-explain.webp",
+  "width": 780,
+  "height": 680,
+  "bytes": 23416,
+  "marks": {
+   "position": [
+    146,
+    358,
+    572,
+    42
+   ],
+   "breath": [
+    146,
+    408,
+    572,
+    40
+   ],
+   "result": [
+    146,
+    472,
+    572,
+    154
+   ]
+  }
+ },
+ "menu-position": {
+  "file": "menu-position.webp",
+  "width": 780,
+  "height": 562,
+  "bytes": 15658,
+  "marks": {
+   "value": [
+    601,
+    155,
+    17,
+    34
+   ],
+   "select": [
+    146,
+    420,
+    572,
+    88
+   ]
+  }
+ },
+ "menu-transparency": {
+  "file": "menu-transparency.webp",
+  "width": 780,
+  "height": 619,
+  "bytes": 19122,
+  "marks": {
+   "value": [
+    232,
+    155,
+    51,
+    34
+   ],
+   "slider": [
+    146,
+    404,
+    572,
+    84
+   ],
+   "labels": [
+    146,
+    488,
+    572,
+    32
+   ],
+   "hint": [
+    146,
+    532,
+    572,
+    33
+   ]
+  }
+ },
+ "occlusion-hidden": {
+  "file": "occlusion-hidden.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10838
+ },
+ "occlusion-hold": {
+  "file": "occlusion-hold.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 12248
+ },
+ "pos-a": {
+  "file": "pos-a.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 8122
+ },
+ "pos-d": {
+  "file": "pos-d.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 8250
+ },
+ "pos-g": {
+  "file": "pos-g.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 8112
+ },
+ "scene-above": {
+  "file": "scene-above.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 12130
+ },
+ "scene-below": {
+  "file": "scene-below.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 12900
+ },
+ "screen-map": {
+  "file": "screen-map.webp",
+  "width": 1100,
+  "height": 1216,
+  "bytes": 37144,
+  "marks": {
+   "header": [
+    0,
+    0,
+    1100,
+    68
+   ],
+   "menus": [
+    424,
+    12,
+    461,
+    44
+   ],
+   "actions": [
+    898,
+    12,
+    178,
+    44
+   ],
+   "stage": [
+    25,
+    103,
+    1050,
+    429
+   ],
+   "headSlider": [
+    25,
+    532,
+    1050,
+    97
+   ],
+   "hands": [
+    25,
+    629,
+    1050,
+    202
+   ],
+   "views": [
+    25,
+    832,
+    1050,
+    66
+   ],
+   "intro": [
+    24,
+    920,
+    1052,
+    101
+   ],
+   "instruments": [
+    24,
+    1042,
+    1052,
+    72
+   ],
+   "guide": [
+    24,
+    1128,
+    1052,
+    50
+   ]
+  }
+ },
+ "screen-mobile": {
+  "file": "screen-mobile.webp",
+  "width": 585,
+  "height": 2079,
+  "bytes": 47970,
+  "marks": {
+   "header": [
+    0,
+    0,
+    585,
+    244
+   ],
+   "menus": [
+    21,
+    96,
+    543,
+    135
+   ],
+   "actions": [
+    360,
+    12,
+    204,
+    66
+   ],
+   "stage": [
+    22,
+    282,
+    540,
+    472
+   ],
+   "headSlider": [
+    22,
+    754,
+    540,
+    146
+   ],
+   "hands": [
+    22,
+    900,
+    540,
+    435
+   ],
+   "views": [
+    22,
+    1335,
+    540,
+    153
+   ],
+   "intro": [
+    21,
+    1521,
+    543,
+    224
+   ],
+   "instruments": [
+    21,
+    1766,
+    543,
+    182
+   ],
+   "guide": [
+    21,
+    1969,
+    543,
+    75
+   ]
+  }
+ },
+ "transp-0": {
+  "file": "transp-0.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 9034
+ },
+ "transp-100": {
+  "file": "transp-100.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 8250
+ },
+ "transp-35": {
+  "file": "transp-35.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 8974
+ },
+ "transp-70": {
+  "file": "transp-70.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 8684
+ },
+ "ui-fallback": {
+  "file": "ui-fallback.webp",
+  "width": 720,
+  "height": 630,
+  "bytes": 15936,
+  "marks": {
+   "message": [
+    84,
+    270,
+    552,
+    40
+   ],
+   "retry": [
+    262,
+    378,
+    196,
+    88
+   ]
+  }
+ },
+ "ui-hand-control": {
+  "file": "ui-hand-control.webp",
+  "width": 728,
+  "height": 588,
+  "bytes": 17104,
+  "marks": {
+   "heading": [
+    28,
+    28,
+    672,
+    46
+   ],
+   "modes": [
+    28,
+    90,
+    672,
+    100
+   ],
+   "openness": [
+    28,
+    204,
+    672,
+    134
+   ],
+   "speed": [
+    28,
+    346,
+    672,
+    134
+   ],
+   "note": [
+    28,
+    494,
+    672,
+    66
+   ]
+  }
+ },
+ "ui-hand-control-chromatic": {
+  "file": "ui-hand-control-chromatic.webp",
+  "width": 728,
+  "height": 588,
+  "bytes": 15604,
+  "marks": {
+   "modes": [
+    28,
+    90,
+    672,
+    100
+   ],
+   "note": [
+    28,
+    494,
+    672,
+    66
+   ],
+   "status": [
+    577,
+    28,
+    123,
+    46
+   ]
+  }
+ },
+ "ui-head-slider": {
+  "file": "ui-head-slider.webp",
+  "width": 728,
+  "height": 198,
+  "bytes": 5182,
+  "marks": {
+   "label": [
+    38,
+    28,
+    229,
+    38
+   ],
+   "value": [
+    611,
+    24,
+    79,
+    46
+   ],
+   "slider": [
+    38,
+    70,
+    652,
+    72
+   ],
+   "help": [
+    38,
+    142,
+    652,
+    32
+   ]
+  }
+ },
+ "ui-header": {
+  "file": "ui-header.webp",
+  "width": 780,
+  "height": 326,
+  "bytes": 10608,
+  "marks": {
+   "brand": [
+    28,
+    24,
+    264,
+    72
+   ],
+   "menu-transparency": [
+    28,
+    128,
+    360,
+    88
+   ],
+   "menu-position": [
+    392,
+    128,
+    360,
+    88
+   ],
+   "menu-breath": [
+    28,
+    220,
+    360,
+    88
+   ],
+   "menu-explain": [
+    392,
+    220,
+    360,
+    88
+   ],
+   "help": [
+    480,
+    16,
+    88,
+    88
+   ],
+   "manual": [
+    576,
+    16,
+    176,
+    88
+   ]
+  }
+ },
+ "ui-instruments": {
+  "file": "ui-instruments.webp",
+  "width": 732,
+  "height": 250,
+  "bytes": 7574,
+  "marks": {
+   "group": [
+    24,
+    74,
+    684,
+    100
+   ],
+   "status": [
+    30,
+    190,
+    378,
+    36
+   ],
+   "diatonic": [
+    30,
+    80,
+    220,
+    88
+   ],
+   "chromatic": [
+    256,
+    80,
+    220,
+    88
+   ],
+   "blues": [
+    482,
+    80,
+    220,
+    88
+   ]
+  }
+ },
+ "ui-instruments-blues": {
+  "file": "ui-instruments-blues.webp",
+  "width": 732,
+  "height": 250,
+  "bytes": 7944,
+  "marks": {
+   "group": [
+    24,
+    74,
+    684,
+    100
+   ],
+   "status": [
+    30,
+    190,
+    454,
+    36
+   ],
+   "diatonic": [
+    30,
+    80,
+    220,
+    88
+   ],
+   "chromatic": [
+    256,
+    80,
+    220,
+    88
+   ],
+   "blues": [
+    482,
+    80,
+    220,
+    88
+   ]
+  }
+ },
+ "ui-model-error": {
+  "file": "ui-model-error.webp",
+  "width": 732,
+  "height": 384,
+  "bytes": 13348,
+  "marks": {
+   "status": [
+    30,
+    190,
+    672,
+    72
+   ],
+   "retry": [
+    30,
+    272,
+    155,
+    88
+   ]
+  }
+ },
+ "ui-view-bar": {
+  "file": "ui-view-bar.webp",
+  "width": 728,
+  "height": 212,
+  "bytes": 5828,
+  "marks": {
+   "title": [
+    20,
+    20,
+    216,
+    72
+   ],
+   "front": [
+    20,
+    104,
+    166,
+    88
+   ],
+   "back": [
+    194,
+    104,
+    166,
+    88
+   ],
+   "left": [
+    368,
+    104,
+    166,
+    88
+   ],
+   "right": [
+    542,
+    104,
+    166,
+    88
+   ]
+  }
+ },
+ "view-back": {
+  "file": "view-back.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 9034
+ },
+ "view-front": {
+  "file": "view-front.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10838
+ },
+ "view-left": {
+  "file": "view-left.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10728
+ },
+ "view-right": {
+  "file": "view-right.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10202
+ }
+}

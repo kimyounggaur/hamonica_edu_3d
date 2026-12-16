@@ -13,6 +13,7 @@ from pathlib import Path
 import shlex
 import shutil
 import sys
+import traceback
 
 from PIL import Image, ImageChops
 from playwright.async_api import async_playwright, expect
@@ -24,6 +25,8 @@ CHROMIUM = os.environ.get("HA_CHROMIUM") or shutil.which("chromium")
 # Extra browser flags, e.g. "--use-angle=swiftshader --enable-unsafe-swiftshader" on machines without a GPU.
 CHROMIUM_ARGS = shlex.split(os.environ.get("HA_CHROMIUM_ARGS", ""))
 STANDALONE = os.environ.get("HA_STANDALONE")
+# 개발 중 일부만 돌릴 때: HA_ONLY="M0,V01" 처럼 사례 이름의 앞부분을 쉼표로 적는다.
+ONLY = [name for name in os.environ.get("HA_ONLY", "").split(",") if name]
 PRESETS = ("front", "back", "left", "right")
 MODELS = {"diatonic": "compact-study", "chromatic": "slide-study"}
 
@@ -500,6 +503,196 @@ async def standalone_smoke(page, context):
     return "네트워크 오프라인 file:// 실행, 내장 손 모델 렌더링, 두 형상과 학습 조작, HTTP(S) 요청 없음"
 
 
+CHAPTER_IDS = ("start", "screen", "basics", "scene", "views", "positions", "breath", "transparency",
+               "hands", "instruments", "help", "lessons")
+
+
+async def open_manual(page, chapter=None):
+    await page.locator("#manual-open").click()
+    await expect(page.locator("dialog.manual")).to_have_attribute("open", "")
+    await expect(page.locator("#manual-chapter-title")).to_be_focused()
+    if chapter:
+        await go_chapter(page, chapter)
+
+
+async def go_chapter(page, chapter):
+    toggle = page.locator(".manual-toc-toggle")
+    if await toggle.is_visible():
+        await toggle.click()
+    await page.locator(f'.manual-toc a[data-chapter="{chapter}"]').click()
+    await expect(page.locator(".manual-toc a[aria-current]")).to_have_attribute("data-chapter", chapter)
+
+
+async def manual_flow(page, device):
+    """매뉴얼 열기·닫기·Esc·뒤로 가기·앞으로 가기와 초점 이동."""
+    await show(page)
+    start_length = await page.evaluate("history.length")
+    await expect(page.locator("#manual-open")).to_be_visible()
+    await open_manual(page)
+    assert await page.evaluate("location.hash") == "#manual-start"
+    assert await page.evaluate("document.documentElement.classList.contains('manual-open')")
+    await page.screenshot(path=OUTPUT / f"manual-open-{device}.png")
+    await page.keyboard.press("Escape")
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    await expect(page.locator("#manual-open")).to_be_focused()
+    await page.wait_for_function("location.hash === ''")
+    await page.wait_for_function(f"history.length <= {start_length + 1}")
+    # 장 이동은 주소만 바꾸고, 뒤로 가기는 매뉴얼을 닫는다.
+    await open_manual(page, "views")
+    assert await page.evaluate("location.hash") == "#manual-views"
+    await expect(page.locator("#manual-chapter-title")).to_have_text("관찰 방향")
+    await page.go_back()
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    assert await page.evaluate("location.hash") == ""
+    await expect(page.locator("#manual-open")).to_be_focused()
+    await page.go_forward()
+    await expect(page.locator("dialog.manual")).to_have_attribute("open", "")
+    await expect(page.locator("#manual-chapter-title")).to_have_text("관찰 방향")
+    # 다음 장 버튼, 닫기 버튼
+    await page.locator(".pager-next").click()
+    await expect(page.locator("#manual-chapter-title")).to_have_text("연주 위치")
+    assert await page.evaluate("location.hash") == "#manual-positions"
+    await page.locator(".manual-close").click()
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    await expect(page.locator("#manual-open")).to_be_focused()
+    # 모달이라 Tab이 창 밖으로 나가지 않는다.
+    await open_manual(page)
+    for _ in range(30):
+        await page.keyboard.press("Tab")
+        # 맨 끝에서 Tab을 누르면 브라우저 주소창으로 나갈 수 있다(activeElement가 body). 뒤의 페이지로는 가면 안 된다.
+        focus = await page.evaluate("""() => { const a = document.activeElement; return {ok: a === document.body || !!a.closest('dialog.manual'), tag: a.tagName, id: a.id, cls: String(a.className).slice(0, 40), body: a === document.body} }""")
+        assert focus["ok"], f"초점이 매뉴얼 뒤의 페이지로 나갔습니다: {focus}"
+    await page.keyboard.press("Escape")
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    return f"매뉴얼 열기/Esc/뒤로·앞으로/장 이동/닫기/초점 가둠({device})"
+
+
+async def manual_reopen(page, _):
+    """닫은 직후(뒤로 가기 보조 타이머가 끝나기 전) 다시 열어도 새로 연 매뉴얼이 닫히지 않는다."""
+    await show(page)
+    for how in ("Escape", "close-button", "Escape"):
+        await open_manual(page)
+        if how == "Escape":
+            await page.keyboard.press("Escape")
+        else:
+            await page.locator(".manual-close").click()
+        await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+        await page.locator("#manual-open").click()
+        await expect(page.locator("dialog.manual")).to_have_attribute("open", "")
+        await page.wait_for_timeout(700)  # 보조 타이머(350ms)보다 길게 기다린다
+        await expect(page.locator("dialog.manual")).to_have_attribute("open", "")
+        assert await page.evaluate("location.hash") == "#manual-start"
+        await page.keyboard.press("Escape")
+        await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+        await page.wait_for_function("location.hash === ''")
+    return "닫은 직후 다시 열기를 세 번 반복해도 매뉴얼이 유지되고 주소 해시가 정리됨"
+
+
+async def manual_deeplink(page, _):
+    """#manual-장이름 주소로 열면 그 장이 열리고, 닫아도 페이지는 그대로이며 주소의 해시만 지워진다."""
+    await page.goto(APP_URL + "#manual-positions", wait_until="domcontentloaded")
+    await expect(page.locator("dialog.manual")).to_have_attribute("open", "")
+    await expect(page.locator("#manual-chapter-title")).to_have_text("연주 위치")
+    length = await page.evaluate("history.length")
+    await page.locator(".manual-close").click()
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    await page.wait_for_function("location.hash === ''")
+    assert await page.evaluate("history.length") == length, "닫기가 기록을 더했습니다"
+    await wait_ready(page)
+    await page.goto("about:blank")
+    await page.goto(APP_URL + "#manual-nosuchchapter", wait_until="domcontentloaded")
+    await expect(page.locator("dialog.manual")).to_have_attribute("open", "")
+    await expect(page.locator("#manual-chapter-title")).to_have_text("시작하기")
+    return "해시 주소로 열기, 닫을 때 기록 유지, 없는 장 이름은 첫 장"
+
+
+async def manual_try(page, _):
+    """'직접 해 보기'는 매뉴얼을 닫고 실제 컨트롤을 열거나 초점을 준다."""
+    await show(page)
+    await open_manual(page, "positions")
+    await page.locator('.try-button[data-target="menu-position"]').click()
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    await expect(page.locator("#menu-position")).to_have_attribute("open", "")
+    await expect(page.locator("#menu-position")).to_have_class(re.compile("manual-flash"))
+    await expect(page.locator("#menu-position summary")).to_be_focused()
+    await open_manual(page, "scene")
+    await page.locator('.try-button[data-target="viewer"]').click()
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    await expect(page.locator("#viewer")).to_be_focused()
+    await page.keyboard.press("ArrowLeft")
+    await expect(page.locator("#view-status")).to_have_text("자유 시점")
+    await open_manual(page, "hands")
+    await page.locator('.try-button[data-target="hand-control"]').click()
+    await expect(page.locator("#hand-control")).to_have_class(re.compile("manual-flash"))
+    return "직접 해 보기: 메뉴 열기·강조, 3D 장면 포커스와 방향키, 손 동작 영역 강조"
+
+
+async def manual_layout(page, device):
+    """모든 장에서 가로 넘침이 없고 그림이 모두 불러와지며, 헤더 버튼이 잘리지 않는다."""
+    await show(page)
+    width = page.viewport_size["width"]
+    header = await page.evaluate("""() => { const r = document.querySelector('#manual-open').getBoundingClientRect();
+      return {right: r.right, left: r.left, scroll: document.documentElement.scrollWidth, vw: innerWidth} }""")
+    assert header["right"] <= header["vw"] and header["left"] >= 0 and header["scroll"] <= header["vw"], header
+    await open_manual(page)
+    pictures = 0
+    figures = 0
+    for chapter in CHAPTER_IDS:
+        await go_chapter(page, chapter)
+        await page.evaluate("document.querySelectorAll('.manual-article img').forEach(img => { img.loading = 'eager' })")
+        await page.wait_for_function("[...document.querySelectorAll('.manual-article img')].every(img => img.complete)")
+        result = await page.evaluate("""() => { const a = document.querySelector('.manual-article');
+          const imgs = [...a.querySelectorAll('img')];
+          return {over: a.scrollWidth - a.clientWidth, doc: document.documentElement.scrollWidth - innerWidth,
+                  broken: imgs.filter(i => !i.naturalWidth).map(i => i.dataset.shot), imgs: imgs.length,
+                  figures: a.querySelectorAll('figure.fig').length,
+                  smallSvg: [...a.querySelectorAll('svg.fig-svg')].filter(s => s.getBoundingClientRect().width < 280).length,
+                  dialogOverflow: document.querySelector('dialog.manual').scrollHeight - document.querySelector('dialog.manual').clientHeight} }""")
+        assert result["over"] <= 0 and result["doc"] <= 0, f"{chapter}: 가로 넘침 {result}"
+        assert not result["broken"], f"{chapter}: 불러오지 못한 그림 {result['broken']}"
+        assert result["smallSvg"] == 0, f"{chapter}: 너무 작은 도식"
+        # 창 자체는 스크롤 가능한 넘침이 없어야 한다. 있으면 scrollIntoView·초점 이동이 창 전체를 밀어 올려
+        # 아래쪽에 뒤의 페이지가 비쳐 보인다(좁은 화면의 숨김 표 머리글이 한때 그렇게 새어 나왔다).
+        assert result["dialogOverflow"] <= 1, f"{chapter}: 창이 스크롤 가능합니다 ({result['dialogOverflow']}px)"
+        shift = await page.evaluate("""() => { const d = document.querySelector('dialog.manual');
+          const figs = document.querySelectorAll('.manual-article figure.fig'); figs[figs.length - 1].scrollIntoView({block: 'center'});
+          return {top: d.scrollTop, frame: Math.round(document.querySelector('.manual-frame').getBoundingClientRect().top - d.getBoundingClientRect().top)} }""")
+        assert shift["top"] == 0 and shift["frame"] == 0, f"{chapter}: 창이 밀렸습니다 {shift}"
+        pictures += result["imgs"]
+        figures += result["figures"]
+    assert figures >= 50, f"삽화가 줄었습니다: {figures}"
+    await page.screenshot(path=OUTPUT / f"manual-last-{device}-{width}.png")
+    return f"{width}px: 12장 가로 넘침 없음, 삽화 {figures}개·사진 {pictures}장 모두 표시, 헤더 버튼 안 잘림"
+
+
+async def manual_standalone(page, context):
+    """file://로 연 단독 HTML에서도 매뉴얼이 열리고, 사진은 내장 data URL로 나오며 네트워크 요청이 없다."""
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    await page.goto(Path(STANDALONE).resolve().as_uri(), wait_until="domcontentloaded")
+    await wait_ready(page)
+    await open_manual(page, "views")
+    await page.wait_for_function("[...document.querySelectorAll('.manual-article img')].length === 5")
+    await page.evaluate("document.querySelectorAll('.manual-article img').forEach(img => { img.loading = 'eager' })")
+    await page.wait_for_function("[...document.querySelectorAll('.manual-article img')].every(img => img.complete && img.naturalWidth > 0)")
+    sources = await page.evaluate("[...document.querySelectorAll('.manual-article img')].map(img => img.src.slice(0, 22))")
+    assert all(src.startswith("data:image/webp;base64") for src in sources), sources
+    await go_chapter(page, "instruments")
+    await page.evaluate("document.querySelectorAll('.manual-article img').forEach(img => { img.loading = 'eager' })")
+    await page.wait_for_function("[...document.querySelectorAll('.manual-article img')].every(img => img.complete && img.naturalWidth > 0)")
+    await page.screenshot(path=OUTPUT / "manual-offline.png")
+    await page.keyboard.press("Escape")
+    await expect(page.locator("dialog.manual")).not_to_have_attribute("open", "")
+    assert not [url for url in requests if url.startswith(("http:", "https:"))], requests
+    return "file:// 단독 HTML에서 매뉴얼 열기, 내장 사진 표시, 닫기, HTTP(S) 요청 없음"
+
+
+manual_flow_desktop = lambda page, _: manual_flow(page, "desktop")
+manual_flow_mobile = lambda page, _: manual_flow(page, "mobile")
+manual_layout_desktop = lambda page, _: manual_layout(page, "desktop")
+manual_layout_mobile = lambda page, _: manual_layout(page, "mobile")
+
+
 async def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     records = []
@@ -522,10 +715,21 @@ async def main():
             ("H14-First-Desktop", desktop, lambda page, _: first_screen(page, "desktop")),
             ("H14-First-Mobile", mobile, lambda page, _: first_screen(page, "mobile")),
             ("V06-WebGL", desktop, webgl_fallback),
+            ("M01-Manual-Desktop", desktop, manual_flow_desktop),
+            ("M01-Manual-Mobile", mobile, manual_flow_mobile),
+            ("M01-Manual-Reopen", desktop, manual_reopen),
+            ("M02-Manual-Deeplink", desktop, manual_deeplink),
+            ("M03-Manual-Try", desktop, manual_try),
+            ("M04-Layout-Desktop", desktop, manual_layout_desktop),
+            ("M04-Layout-360", mobile, manual_layout_mobile),
+            ("M04-Layout-320", {**mobile, "viewport": {"width": 320, "height": 640}}, manual_layout_mobile),
         ]
         if STANDALONE:
             cases.append(("Standalone", {**desktop, "offline": True}, standalone_smoke))
+            cases.append(("M05-Manual-Standalone", {**desktop, "offline": True}, manual_standalone))
         for name, config, run in cases:
+            if ONLY and not name.startswith(tuple(ONLY)):
+                continue
             context = await browser.new_context(**config)
             page = await context.new_page()
             page.set_default_timeout(7000)
@@ -539,7 +743,9 @@ async def main():
                 await page.screenshot(
                     path=OUTPUT / f"failure-{name.replace('/', '-')}.png", full_page=True
                 )
-                record = {"id": name, "status": "실패", "detail": str(error) or repr(error)}
+                own = [frame for frame in traceback.extract_tb(error.__traceback__) if frame.filename == __file__]
+                where = f" [tests/browser_qa.py:{own[-1].lineno}]" if own else ""
+                record = {"id": name, "status": "실패", "detail": (str(error) or repr(error)) + where}
             await context.close()
             records.append(record)
             print(f"{name} {record['status']} {record['detail']}", flush=True)

@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {mkdir, readdir, readFile, writeFile} from 'node:fs/promises'
 import {validateModel} from '../domain.mjs'
 
@@ -6,10 +7,12 @@ const read = path => readFile(new URL(path, root), 'utf8')
 const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const escapeScript = code => code.replace(/<\/script/gi, '<\\/script')
 
-const [html, css, domain, anatomy, scene, app, glb, hands, handsGl, modelFiles, handAsset] = await Promise.all([
+const [html, css, domain, anatomy, scene, app, glb, hands, handsGl, modelFiles, handAsset, manualShots, manualFigures, manualContent, manualViewer, shotFiles] = await Promise.all([
   read('index.html'), read('styles.css'), read('domain.mjs'), read('anatomy.mjs'), read('scene.mjs'), read('app.mjs'),
   read('glb.mjs'), read('hands.mjs'), read('hands-gl.mjs'),
-  readdir(new URL('models/', root)), readFile(new URL('assets/harmonica-hands-light.glb', root))
+  readdir(new URL('models/', root)), readFile(new URL('assets/harmonica-hands-light.glb', root)),
+  read('manual-shots.mjs'), read('manual-figures.mjs'), read('manual-content.mjs'), read('manual.mjs'),
+  readdir(new URL('assets/manual/', root))
 ])
 const models = {}
 for (const file of modelFiles.filter(name => name.endsWith('.json'))) {
@@ -32,12 +35,26 @@ const sceneUrl = JSON.stringify(moduleUrl(link(scene, {
   './domain.mjs': domainUrl, './anatomy.mjs': JSON.stringify(moduleUrl(anatomy)),
   './hands.mjs': handsUrl, './hands-gl.mjs': handsGlUrl
 })))
-const source = link(app, {'./domain.mjs': domainUrl, './hands.mjs': handsUrl, './scene.mjs': sceneUrl})
+// 매뉴얼은 처음 열 때만 불러오는 모듈이다. 사진은 하나의 JSON 지도로 넣고, 내용이 같은 사진은 한 번만 담는다.
+const shotsUrl = JSON.stringify(moduleUrl(manualShots))
+const figuresUrl = JSON.stringify(moduleUrl(link(manualFigures, {'./manual-shots.mjs': shotsUrl})))
+const contentUrl = JSON.stringify(moduleUrl(manualContent))
+const manualUrl = JSON.stringify(moduleUrl(link(manualViewer, {'./manual-content.mjs': contentUrl, './manual-figures.mjs': figuresUrl})))
+const shotImages = {}
+const firstFileOf = new Map()
+for (const file of shotFiles.filter(name => name.endsWith('.webp')).sort()) {
+  const bytes = await readFile(new URL('assets/manual/' + file, root))
+  const digest = createHash('sha1').update(bytes).digest('hex')
+  if (firstFileOf.has(digest)) shotImages[file] = '=' + firstFileOf.get(digest)
+  else { firstFileOf.set(digest, file); shotImages[file] = bytes.toString('base64') }
+}
+const source = link(app, {'./domain.mjs': domainUrl, './hands.mjs': handsUrl, './scene.mjs': sceneUrl, './manual.mjs': manualUrl})
 const portable = html
   .replace('<link rel="stylesheet" href="./styles.css">', () => '<style>\n' + css + '</style>')
   .replace('<script type="module" src="./app.mjs"></script>', () =>
     '<script type="application/json" id="offline-models">' + JSON.stringify(models).replaceAll('<', '\\u003c') +
     '</script>\n  <script type="application/octet-stream" id="offline-hands">' + handAsset.toString('base64') +
+    '</script>\n  <script type="application/json" id="offline-manual">' + JSON.stringify(shotImages) +
     '</script>\n  <script type="module">\n' + escapeScript(source) + '</script>')
 const dist = new URL('dist/', root)
 await mkdir(dist, {recursive: true})

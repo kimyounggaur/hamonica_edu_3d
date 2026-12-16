@@ -20,6 +20,7 @@ const breathExplanation = node('learning-breath')
 const resultLabel = node('note-label')
 const resultBody = node('learning-result')
 const learningLive = node('learning-live')
+const manualButton = node('manual-open')
 const stateSummary = node('state-summary')
 const handButtons = [...document.querySelectorAll('[data-hand]')]
 const handOpenness = node('hand-openness')
@@ -281,6 +282,28 @@ listen(document, 'keydown', event => {
   }
 })
 listen(document.querySelector('.help-link'), 'click', () => { node('guide').open = true })
+
+// 매뉴얼은 처음 누를 때 불러온다. 주소가 #manual 또는 #manual-장이름이면 바로 연다.
+let manual = null
+async function openManual(chapterId, fromHash = false) {
+  if (manual) { manual.open(chapterId, {fromHash}); return }
+  manualButton.setAttribute('aria-busy', 'true')
+  try {
+    const {createManual} = await import('./manual.mjs')
+    if (lifecycle.signal.aborted) return
+    manual ??= createManual({opener: manualButton, signal: lifecycle.signal})
+    manualButton.removeAttribute('data-failed')
+    manual.open(chapterId, {fromHash})
+  } catch {
+    manualButton.dataset.failed = 'true'
+    learningLive.textContent = '매뉴얼을 불러오지 못했습니다. 매뉴얼 버튼을 다시 눌러 보세요.'
+  } finally {
+    manualButton.removeAttribute('aria-busy')
+  }
+}
+listen(manualButton, 'click', () => openManual())
+const manualLink = /^#manual(?:-([a-z]+))?$/.exec(location.hash)
+if (manualLink) openManual(manualLink[1], true)
 listen(document.querySelector('.brand'), 'click', event => {
   event.preventDefault()
   window.scrollTo({top: 0, behavior: 'instant'})
