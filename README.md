@@ -32,13 +32,32 @@ WebGL을 사용할 수 없는 환경에서는 연주 위치와 호흡 설명을 
 - 자산의 하모니카는 두께 20 mm, 깊이 27 mm라서 `models/compact-study.json`의 높이를 0.88→1.25, 깊이를 1.55→1.68로 키웠습니다. 입술 모양이 몸체 높이에 비례하므로 입술도 조금 커졌습니다.
 - 손가락 관절 26개를 GPU에서 스키닝합니다(WebGL1, 관절당 3개 벡터, 총 78개 유니폼 벡터). 동작은 자산의 `Wah_Loop` 클립을 그대로 쓰므로 중간 자세도 자산이 만든 자세입니다. `Wah_Loop`의 시작이 `Hold_CupClosed`, 중간이 `Hold_CupOpen`과 같다는 점은 시험이 확인합니다.
 - 소매는 자산 GLB에 없어서(자료의 렌더 전용) 앱이 팔뚝 끝에 씌우는 천 소매를 직접 만듭니다. 팔뚝 관절에 100% 묶여 손목 동작과 상관없이 팔뚝을 따라 움직입니다.
-- 단일 HTML은 GLB를 base64로 내장하므로(`dist/harmonica-3d.html` 약 5 MB) 인터넷 없이 `file://`로 열립니다. 개발 서버에서는 `assets/`를 직접 불러옵니다.
+- 단일 HTML은 GLB를 base64로 내장하므로(`dist/harmonica-3d.html` 약 6 MB) 인터넷 없이 `file://`로 열립니다. 개발 서버에서는 `assets/`를 직접 불러옵니다.
 
 ### 알려진 한계
 
 - **얼굴과 손의 크기 비율**: 손은 실제 비율인데 얼굴은 하모니카 대비 약 1/3 크기의 시제품이라, 손이 상대적으로 커 보입니다. 입술 모양이 구멍 너비에 묶여 있어 얼굴만 키우면 입술-구멍 대응이 어긋나므로 이번에는 손대지 않았습니다.
 - 손은 불투명으로만 그립니다. 입술을 보려면 **숨김**을 사용하세요. (머리 투명도 슬라이더는 손에 적용되지 않습니다.)
 - 자산 제공 측 안내대로 오른손 새끼·약지가 왼손 등과 약 3 mm 겹치고, 오른손 새끼 끝이 하모니카 뒷면을 최대 1.4 mm 파고듭니다.
+
+## 온라인 매뉴얼
+
+헤더 오른쪽의 **매뉴얼** 버튼(좁은 화면에서도 보입니다)을 누르면 전체 화면 매뉴얼이 열립니다. 12개 장에 삽화 52개를 넣었습니다. 설명 도식 27개와, 앱을 직접 찍은 화면 25개(사진 38장, 번호 표시와 범례 포함)입니다. 장 끝의 **직접 해 보기** 버튼은 매뉴얼을 닫고 앱의 해당 메뉴를 열어 줍니다.
+
+| 동작 | 방법 |
+|---|---|
+| 열기 | 헤더의 **매뉴얼** 버튼, 또는 주소 끝에 `#manual` |
+| 특정 장으로 열기 | `#manual-views`처럼 `#manual-장아이디`. 장 아이디는 `start` `screen` `basics` `scene` `views` `positions` `breath` `transparency` `hands` `instruments` `help` `lessons` |
+| 이동 | 목차(휴대폰에서는 위쪽 **목차** 버튼), 장 아래의 이전·다음 버튼 |
+| 닫기 | **닫기** 버튼, `Esc`, 브라우저 뒤로 가기. 닫으면 초점이 **매뉴얼** 버튼으로 돌아옵니다. |
+
+- 매뉴얼은 버튼을 처음 누를 때(또는 `#manual` 주소로 열 때) 불러오며, 그전에는 매뉴얼 코드가 실행되지 않습니다. 소스 실행에서는 파일도 그때 내려받습니다.
+- 파일: `manual.mjs`(창·이동·닫기), `manual-content.mjs`(본문 데이터), `manual-figures.mjs`(삽화 52개), `manual-shots.mjs`와 `assets/manual/`(사진 38장과 그 목록).
+- 단일 HTML에는 사진을 base64로 내장합니다(약 0.6 MB, 똑같은 사진 5장은 한 번만 저장). 그래서 인터넷 없이 `file://`로도 매뉴얼이 열립니다.
+- 앱 화면이 바뀌면 사진을 다시 찍습니다. `npm run dev`를 켠 뒤 `HA_APP_URL=http://127.0.0.1:4173 python3 scripts/capture_manual.py`를 실행하세요(Python Playwright와 Pillow 필요). `--only id1,id2`는 일부만, `--sheet`는 3D 사진 모음 그림도 만듭니다. 새 사진과 `manual-shots.mjs`는 함께 커밋합니다.
+- 본문의 숫자(회전 각도 9°·8°·약 70°·83°, 손 속도 범위, 와와 1 Hz, 시점 이동 220 ms 등)는 앱 코드의 값과 `tests/manual.test.mjs`가 대조합니다. 앱 값을 바꾸면 시험이 실패하니 본문도 함께 고치세요.
+- 삽화는 본문에 정확히 한 번씩 놓여야 하고, 글자색은 `TONES`의 허용 조합(대비 4.5:1)만 씁니다. 새 삽화는 `manual-figures.mjs`의 `FIGURES`에 추가한 뒤 본문에 `fig('아이디', '설명')`으로 놓습니다.
+- 12장(수업에서 활용하기)의 점검표와 수업 흐름은 제안과 예시이며, 실제 수업 방식은 강사가 정합니다. 시제품 단계라 구멍 수와 음 배열이 실제 제품과 다를 수 있다는 안내는 본문에 그대로 두었습니다.
 
 ## 개발 및 시험
 
@@ -50,7 +69,8 @@ Node.js 22 이상과 Python 3가 필요합니다. 앱의 외부 런타임 패키
 | JavaScript 구문 점검 | `npm run check` |
 | 자동 시험 | `npm test` |
 | 단일 HTML 생성 | `npm run build` |
-| 생성한 HTML의 내장 모듈·모델·손 자산 확인 | `node tests/standalone_smoke.mjs` |
+| 생성한 HTML의 내장 모듈·모델·손 자산·매뉴얼 확인 | `node tests/standalone_smoke.mjs` |
+| 매뉴얼 사진 다시 만들기 | `npm run dev` 실행 중에 `HA_APP_URL=http://127.0.0.1:4173 python3 scripts/capture_manual.py` |
 
 브라우저 회귀 시험은 별도로 Python Playwright와 Chromium을 갖춘 환경에서 실행합니다. 개발 서버를 켠 뒤 다음 명령을 사용합니다.
 
@@ -59,6 +79,8 @@ HA_APP_URL=http://127.0.0.1:4173 \
 HA_STANDALONE="$PWD/dist/harmonica-3d.html" \
 python3 tests/browser_qa.py
 ```
+
+매뉴얼 시험(`M01`~`M05`)은 열기·닫기·`Esc`·뒤로/앞으로 가기, 닫자마자 다시 열기, `#manual-장` 주소로 열기, 직접 해 보기 버튼, 모든 장의 가로 넘침과 사진 표시(1440·360·320 px), 단일 HTML의 `file://` 오프라인 열기를 확인합니다. 개발 중 일부만 돌릴 때는 `HA_ONLY="M0"`처럼 사례 이름의 앞부분을 쉼표로 적습니다.
 
 기본 결과 폴더는 `qa-output/`입니다. Chromium 실행 경로는 `HA_CHROMIUM`으로, 추가 실행 옵션은 `HA_CHROMIUM_ARGS`로 지정할 수 있습니다. GPU가 없는 서버에서는 `HA_CHROMIUM_ARGS="--use-angle=swiftshader --enable-unsafe-swiftshader"`처럼 소프트웨어 WebGL 옵션을 넘깁니다.
 
