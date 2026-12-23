@@ -6,19 +6,19 @@ export const SHOTS = Object.freeze({
   "file": "cup-50.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13786
+  "bytes": 12906
  },
  "drag-right": {
   "file": "drag-right.webp",
   "width": 960,
   "height": 600,
-  "bytes": 14266
+  "bytes": 13898
  },
  "first-screen": {
   "file": "first-screen.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10946,
+  "bytes": 13956,
   "marks": {
    "title": [
     24,
@@ -39,9 +39,9 @@ export const SHOTS = Object.freeze({
     23
    ],
    "legend": [
-    846,
+    880,
     563,
-    91,
+    57,
     23
    ]
   }
@@ -50,37 +50,37 @@ export const SHOTS = Object.freeze({
   "file": "frame-hidden.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10202
+  "bytes": 9006
  },
  "hand-hold": {
   "file": "hand-hold.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13272
+  "bytes": 12082
  },
  "hand-open": {
   "file": "hand-open.webp",
   "width": 960,
   "height": 600,
-  "bytes": 14196
+  "bytes": 14012
  },
  "inst-chromatic": {
   "file": "inst-chromatic.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10340
+  "bytes": 12904
  },
  "inst-diatonic": {
   "file": "inst-diatonic.webp",
   "width": 960,
   "height": 600,
-  "bytes": 8250
+  "bytes": 11364
  },
  "menu-breath": {
   "file": "menu-breath.webp",
   "width": 780,
   "height": 611,
-  "bytes": 20072,
+  "bytes": 20058,
   "marks": {
    "blow": [
     146,
@@ -112,7 +112,7 @@ export const SHOTS = Object.freeze({
   "file": "menu-explain.webp",
   "width": 780,
   "height": 680,
-  "bytes": 23416,
+  "bytes": 23870,
   "marks": {
    "position": [
     146,
@@ -138,7 +138,7 @@ export const SHOTS = Object.freeze({
   "file": "menu-position.webp",
   "width": 780,
   "height": 562,
-  "bytes": 15658,
+  "bytes": 15928,
   "marks": {
    "value": [
     601,
@@ -158,7 +158,7 @@ export const SHOTS = Object.freeze({
   "file": "menu-transparency.webp",
   "width": 780,
   "height": 619,
-  "bytes": 19122,
+  "bytes": 19472,
   "marks": {
    "value": [
     232,
@@ -190,49 +190,49 @@ export const SHOTS = Object.freeze({
   "file": "occlusion-hidden.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10838
+  "bytes": 13274
  },
  "occlusion-hold": {
   "file": "occlusion-hold.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12248
+  "bytes": 14346
  },
  "pos-a": {
   "file": "pos-a.webp",
   "width": 960,
   "height": 600,
-  "bytes": 8122
+  "bytes": 11158
  },
  "pos-d": {
   "file": "pos-d.webp",
   "width": 960,
   "height": 600,
-  "bytes": 8250
+  "bytes": 11364
  },
  "pos-g": {
   "file": "pos-g.webp",
   "width": 960,
   "height": 600,
-  "bytes": 8112
+  "bytes": 11046
  },
  "scene-above": {
   "file": "scene-above.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12130
+  "bytes": 14212
  },
  "scene-below": {
   "file": "scene-below.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12900
+  "bytes": 14824
  },
  "screen-map": {
   "file": "screen-map.webp",
   "width": 1100,
   "height": 1216,
-  "bytes": 37144,
+  "bytes": 39448,
   "marks": {
    "header": [
     0,
@@ -300,7 +300,7 @@ export const SHOTS = Object.freeze({
   "file": "screen-mobile.webp",
   "width": 585,
   "height": 2079,
-  "bytes": 47970,
+  "bytes": 49860,
   "marks": {
    "header": [
     0,
@@ -368,31 +368,31 @@ export const SHOTS = Object.freeze({
   "file": "transp-0.webp",
   "width": 960,
   "height": 600,
-  "bytes": 9034
+  "bytes": 13956
  },
  "transp-100": {
   "file": "transp-100.webp",
   "width": 960,
   "height": 600,
-  "bytes": 8250
+  "bytes": 11714
  },
  "transp-35": {
   "file": "transp-35.webp",
   "width": 960,
   "height": 600,
-  "bytes": 8974
+  "bytes": 13224
  },
  "transp-70": {
   "file": "transp-70.webp",
   "width": 960,
   "height": 600,
-  "bytes": 8684
+  "bytes": 12498
  },
  "ui-fallback": {
   "file": "ui-fallback.webp",
   "width": 720,
   "height": 630,
-  "bytes": 15936,
+  "bytes": 15646,
   "marks": {
    "message": [
     84,
@@ -476,7 +476,7 @@ export const SHOTS = Object.freeze({
   "file": "ui-head-slider.webp",
   "width": 728,
   "height": 198,
-  "bytes": 5182,
+  "bytes": 5426,
   "marks": {
    "label": [
     38,
@@ -692,24 +692,24 @@ export const SHOTS = Object.freeze({
   "file": "view-back.webp",
   "width": 960,
   "height": 600,
-  "bytes": 9034
+  "bytes": 11364
  },
  "view-front": {
   "file": "view-front.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10838
+  "bytes": 13274
  },
  "view-left": {
   "file": "view-left.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10728
+  "bytes": 9100
  },
  "view-right": {
   "file": "view-right.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10202
+  "bytes": 9006
  }
 })

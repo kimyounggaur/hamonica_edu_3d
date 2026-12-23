@@ -46,7 +46,7 @@ PHONE = (390, 844)  # CSS pixels: the narrow layout, where controls stay readabl
 DESKTOP = (1100, 800)
 UI_SCALE = 2
 
-LIPS = dict(view="back", transparency=100, hand="hidden")
+LIPS = dict(view="back", hand="hidden")  # the lips and the holes from the player's side; the face is see-through
 # 3D scene states. Keys: category, position, transparency, hand, openness, view (a preset), keys, drag.
 STAGE_SHOTS = {
     "first-screen": dict(marks={"title": ".stage-top h2", "badge": "#view-status", "hint": "#viewer-help", "legend": ".stage-legend"}),
@@ -57,10 +57,10 @@ STAGE_SHOTS = {
     "view-back": dict(view="back", hand="hidden"),
     "view-left": dict(view="left", hand="hidden"),
     "view-right": dict(view="right", hand="hidden"),
-    "transp-0": dict(view="back", hand="hidden", transparency=0),
-    "transp-35": dict(view="back", hand="hidden", transparency=35),
-    "transp-70": dict(view="back", hand="hidden", transparency=70),
-    "transp-100": dict(**LIPS),
+    "transp-0": dict(transparency=0),
+    "transp-35": dict(transparency=35),
+    "transp-70": dict(transparency=70),
+    "transp-100": dict(transparency=100),
     "pos-a": dict(position="demo-a", **LIPS),
     "pos-d": dict(position="demo-d", **LIPS),
     "pos-g": dict(position="demo-g", **LIPS),
@@ -76,8 +76,9 @@ STAGE_SHOTS = {
 
 
 async def ready(page, hands=True):
+    """The instrument, the face outline and the hands are on screen: they load one after another."""
     await page.wait_for_function(
-        "() => { const a = document.getElementById('app'); return a.dataset.load === 'ready' && a.dataset.model !== ''; }"
+        "() => { const a = document.getElementById('app'); return a.dataset.load === 'ready' && a.dataset.model !== '' && a.dataset.face === 'ready'; }"
     )
     if hands:
         await page.wait_for_function(

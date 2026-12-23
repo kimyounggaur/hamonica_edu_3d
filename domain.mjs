@@ -70,7 +70,7 @@ export const BREATHS = Object.freeze({
 
 /** Hand poses come from one asset: left hand holds, right hand cups the back. 'manual' is the slider. */
 export const HAND_MODES = Object.freeze({
-  hidden: Object.freeze({label:'숨김', description:'손을 숨기고 입술과 취구만 봅니다.'}),
+  hidden: Object.freeze({label:'숨김', description:'손을 숨기고 입술과 취구를 가까이 봅니다.'}),
   hold: Object.freeze({label:'잡기', description:'왼손으로 하모니카를 잡고 오른손으로 뒤를 막은 기본 자세입니다.'}),
   open: Object.freeze({label:'컵 열기', description:'오른손을 바깥쪽으로 열어 소리가 나오는 길을 엽니다.'}),
   wah: Object.freeze({label:'와와', description:'컵을 닫았다가 여는 동작을 반복합니다. 속도를 바꿔 연습해 보세요.'}),

@@ -75,7 +75,7 @@ success = I()
 gl.GetProgramiv(program,0x8B82,C.byref(success))
 assert success.value
 uniforms = {name:gl.GetUniformLocation(program,('u'+name).encode()) for name in
-    ('View','Projection','Eye','Offset','Color','Metal','Opacity','Kind')}
+    ('View','Projection','Eye','Offset','Color','Metal','Opacity','Kind','HeadDepth')}
 position = gl.GetAttribLocation(program,b'aPosition')
 normal = gl.GetAttribLocation(program,b'aNormal')
 for mesh in manifest['meshes']:
@@ -97,13 +97,13 @@ def paint(group, offset, opacity):
         gl.Uniform3fv(uniforms['Color'],1,arr(F,mesh['style']['color']))
         gl.Uniform1f(uniforms['Metal'],mesh['style']['metal'])
         gl.Uniform1f(uniforms['Kind'],mesh['style'].get('kind', 0))
-        gl.Uniform1f(uniforms['Opacity'],opacity*mesh['alpha'])
+        gl.Uniform1f(uniforms['Opacity'],opacity)
         gl.DrawArrays(4,0,mesh['count'])
 
 def render(model, size, view, transparency, alternative=False):
     dim = manifest['sizes'][size]
     w,h = dim['w'],dim['h']
-    camera = model[size][view+('-alternate' if alternative else '')]
+    camera = model[size][view]
     offset = model['alternate' if alternative else 'offset']
     gl.Viewport(0,0,w,h)
     gl.Enable(0x0B71)
@@ -117,20 +117,24 @@ def render(model, size, view, transparency, alternative=False):
     gl.UniformMatrix4fv(uniforms['View'],1,0,arr(F,camera['view']))
     gl.UniformMatrix4fv(uniforms['Projection'],1,0,arr(F,camera['projection']))
     gl.Uniform3fv(uniforms['Eye'],1,arr(F,camera['eye']))
+    gl.Uniform1f(uniforms['HeadDepth'],camera['headDepth'])
     gl.EnableVertexAttribArray(position)
     gl.EnableVertexAttribArray(normal)
     gl.BlendFuncSeparate(0x0302,0x0303,1,0x0303)
+    # the same order as Viewer.draw(), without the hands
     paint(model['instrument'],[0,0,0],1)
     paint(model['lips'],offset,1)
+    gl.Enable(0x0BE2)
+    gl.DepthMask(0)
+    paint(model['film'],offset,1)
     opacity = 1-transparency/100
     if opacity > 0:
-        if opacity < 1:
-            gl.ColorMask(0,0,0,0)
-            paint(manifest['face'],offset,1)
-            gl.ColorMask(1,1,1,1)
-            gl.DepthFunc(0x0203)
-        gl.Enable(0x0BE2)
-        gl.DepthMask(opacity == 1)
+        gl.ColorMask(0,0,0,0)
+        gl.DepthMask(1)
+        paint(manifest['face'],offset,1)
+        gl.ColorMask(1,1,1,1)
+        gl.DepthMask(0)
+        gl.DepthFunc(0x0203)
         paint(manifest['face'],offset,opacity)
     gl.DepthMask(1)
     pixels = (B*(w*h*4))()
@@ -148,6 +152,7 @@ for size in manifest['sizes']:
                 render(model,size,view,transparency).save(out/f'{size}-{name}-{view}-{transparency:03}.png')
         render(model,size,'free',60).save(out/f'{size}-{name}-initial-060.png')
         render(model,size,'free',50,True).save(out/f'{size}-{name}-free-alternate-050.png')
+        render(model,size,'free-wide',0).save(out/f'{size}-{name}-wide-000.png')
 
 for size in manifest['sizes']:
     for name in manifest['models']:

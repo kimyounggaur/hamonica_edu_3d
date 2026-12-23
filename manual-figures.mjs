@@ -8,7 +8,7 @@ import {SHOTS} from './manual-shots.mjs'
 export const K = Object.freeze({
   ink: '#171a31', muted: '#565e76', paper: '#ffffff', base: '#f5f6fa', line: '#c9cfe3',
   violet: '#4c3acf', violetDark: '#3927ae', soft: '#efedff', softLine: '#a497f3',
-  navy: '#101b2e', navyMuted: '#b9c3e0', lip: '#ff8b98', lipDark: '#b4233f',
+  navy: '#101b2e', navyMuted: '#b9c3e0', lip: '#e0958f', lipDark: '#9a4640',
   steel: '#a9bdd6', steelDark: '#5f7899', gold: '#d9a441', skin: '#e7b999', skinDark: '#a8704f',
   good: '#1f7a4d', goodSoft: '#e3f4ea', warn: '#8a5a00', warnSoft: '#fff3d6', bad: '#b4233f', badSoft: '#fde8ec'
 })
@@ -171,7 +171,7 @@ FIGURES['start-map'] = () => {
     ['처음이라 막막해요', '지금 읽는 곳'], ['화면 이름이 낯설어요', '화면 구성'],
     ['구조가 궁금해요', '하모니카 기초'], ['장면을 돌리고 싶어요', '3D 장면 다루기'],
     ['다른 쪽에서 볼래요', '관찰 방향'], ['닿는 구멍을 바꿀래요', '연주 위치'],
-    ['날숨·들숨이 헷갈려요', '호흡 방향'], ['안쪽이 가려져요', '얼굴 투명도'],
+    ['날숨·들숨이 헷갈려요', '호흡 방향'], ['얼굴을 숨기고 싶어요', '얼굴 투명도'],
     ['손 모양이 궁금해요', '손 동작'], ['다른 종류가 궁금해요', '악기 종류'],
     ['화면이 이상해요', '문제 해결'], ['수업에 쓰고 싶어요', '수업 활용']
   ]
@@ -183,7 +183,7 @@ FIGURES['start-map'] = () => {
       T(x + 52, y + 46, `${i + 1}장 · ${chapter}`, {size: 14.5, tone: here ? 'accent' : 'muted', weight: 700})
   }).join('')
   return c.svg(480, 440, '원하는 내용으로 장 찾기',
-    '열두 장을 하고 싶은 일과 함께 보여 줍니다. 장면을 돌리고 싶으면 4장, 다른 쪽에서 보려면 5장, 닿는 구멍을 바꾸려면 6장, 날숨과 들숨은 7장, 얼굴 때문에 안쪽이 가려지면 8장, 손 모양은 9장, 다른 종류는 10장, 화면이 이상하면 11장, 수업에서 쓰려면 12장입니다.',
+    '열두 장을 하고 싶은 일과 함께 보여 줍니다. 장면을 돌리고 싶으면 4장, 다른 쪽에서 보려면 5장, 닿는 구멍을 바꾸려면 6장, 날숨과 들숨은 7장, 얼굴을 숨기려면 8장, 손 모양은 9장, 다른 종류는 10장, 화면이 이상하면 11장, 수업에서 쓰려면 12장입니다.',
     body + T(240, 432, '목차에서 장 이름을 눌러도 바로 이동해요', {size: 15, tone: 'muted', anchor: 'middle'}))
 }
 
@@ -210,26 +210,33 @@ const frontFace = (c, x, y, holes = 7, w = 400, h = 96) => {
   for (let i = 1; i < holes; i++) out += `<rect x="${n(x + pad + step * i - 1.5)}" y="${y + 28}" width="3" height="${h - 56}" fill="${K.gold}"/>`
   return out
 }
+/** 입술 개념도. 실제 비율처럼 고른 구멍의 양옆까지 덮고, 안쪽은 비쳐 보이며, 숨이 지나는 구멍 둘레에 고리가 있다. */
+const mouth = ({P}, cx, cy, w = 80, h = 50) => {
+  const d = `M${n(cx - w)} ${cy} C${n(cx - w * 0.6)} ${n(cy - h * 0.7)} ${n(cx - w * 0.3)} ${cy - h} ${n(cx)} ${cy - h} S${n(cx + w * 0.6)} ${n(cy - h * 0.7)} ${n(cx + w)} ${cy}` +
+    ` C${n(cx + w * 0.6)} ${n(cy + h * 0.75)} ${n(cx + w * 0.3)} ${n(cy + h * 1.06)} ${n(cx)} ${n(cy + h * 1.06)} S${n(cx - w * 0.6)} ${n(cy + h * 0.75)} ${n(cx - w)} ${cy} Z`
+  const ring = `M${n(cx - 19)} ${cy} a19 22 0 1 0 38 0 a19 22 0 1 0 -38 0`
+  return P(d, {fill: K.lip, opacity: 0.4}) + P(d, {stroke: K.lipDark, sw: 17}) + P(d, {stroke: K.lip, sw: 13}) + P(ring, {stroke: K.lipDark, sw: 6}) + P(ring, {stroke: '#ffd2cd', sw: 3})
+}
 FIGURES['basics-anatomy'] = () => {
   const c = makeCtx('anatomy'), {T, L, TAG} = c
-  return c.svg(480, 250, '하모니카 앞면의 구조 개념도', '하모니카를 입 쪽에서 본 모습입니다. 가운데 어두운 띠에 구멍이 일렬로 나 있고 위아래에 덮개 판이 있습니다.',
+  return c.svg(480, 250, '하모니카의 구조 개념도', '하모니카를 입 쪽에서 본 모습입니다. 가운데 어두운 띠에 구멍이 일렬로 나 있고 위아래에 덮개 판이 있습니다.',
     TAG(8, 8) + frontFace(c, 40, 78) + T(240, 50, '취구(구멍)', {size: 17, weight: 800, anchor: 'middle'}) +
     L(240, 57, 240, 104, {c: 'violet', arrow: 'end'}) + T(96, 214, '덮개 판', {size: 16, anchor: 'middle'}) + L(96, 196, 96, 164, {c: 'ink', arrow: 'end'}) +
     T(384, 214, '구멍 사이 칸막이', {size: 16, anchor: 'middle'}) + L(384, 196, 352, 140, {c: 'ink', arrow: 'end'}) +
     T(240, 240, '구멍마다 입을 대는 위치가 달라집니다', {size: 15, tone: 'muted', anchor: 'middle'}))
 }
 FIGURES['basics-lips'] = () => {
-  const c = makeCtx('lips'), {T, L, P, C, TAG, R} = c, step = 360 / 7
+  const c = makeCtx('lips'), {T, L, C, TAG, R} = c, step = 360 / 7
   const letters = 'ABCDEFG'.split('').map((letter, i) => {
     const cx = 60 + step * (i + 0.5)
-    return i === 3 ? C(cx, 192, 14, {fill: K.violet}) + T(cx, 198, letter, {size: 16, weight: 800, tone: 'light', anchor: 'middle'}) : T(cx, 198, letter, {size: 16, tone: 'muted', anchor: 'middle'})
+    return i === 3 ? C(cx, 230, 14, {fill: K.violet}) + T(cx, 236, letter, {size: 16, weight: 800, tone: 'light', anchor: 'middle'}) : T(cx, 236, letter, {size: 16, tone: 'muted', anchor: 'middle'})
   }).join('')
   const cx = 60 + step * 3.5
-  const lips = P(`M${cx - 34} 126 a34 24 0 1 0 68 0 a34 24 0 1 0 -68 0`, {stroke: K.lip, sw: 10}) + P(`M${cx - 34} 126 a34 24 0 1 0 68 0 a34 24 0 1 0 -68 0`, {stroke: K.lipDark, sw: 2})
-  return c.svg(480, 258, '입술이 취구에 닿는 모습 개념도', '입술 윤곽이 일곱 개 구멍 중 가운데 구멍을 덮고 있고 구멍 아래에 A부터 G까지 글자가 있습니다.',
-    TAG(8, 8) + frontFace(c, 40, 78) + lips + T(cx, 50, '입술 윤곽', {size: 17, weight: 800, anchor: 'middle'}) +
-    L(cx, 58, cx, 94, {c: 'violet', arrow: 'end'}) + letters + R(40, 214, 400, 34, {r: 10, fill: K.soft}) +
-    T(240, 237, '입을 대는 구멍이 달라지면 소리도 달라져요', {size: 15, tone: 'accent', anchor: 'middle'}))
+  return c.svg(480, 298, '입술이 취구에 닿는 모습 개념도', '입술이 일곱 개 구멍 중 가운데 구멍을 물고 양옆 구멍까지 덮고 있습니다. 가운데 구멍 둘레에 고리가 있고 구멍 아래에 A부터 G까지 글자가 있습니다.',
+    TAG(8, 8) + frontFace(c, 40, 98) + mouth(c, cx, 146) + T(cx, 50, '입술', {size: 17, weight: 800, anchor: 'middle'}) + L(cx, 58, cx, 82, {c: 'violet', arrow: 'end'}) +
+    T(400, 50, '숨이 지나는 구멍', {size: 16, anchor: 'middle'}) + L(372, 58, cx + 13, 125, {c: 'ink', arrow: 'end'}) +
+    letters + R(40, 254, 400, 34, {r: 10, fill: K.soft}) +
+    T(240, 277, '입술은 고른 구멍의 양옆 구멍까지 덮어요', {size: 15, tone: 'accent', anchor: 'middle'}))
 }
 FIGURES['basics-breath'] = () => {
   const c = makeCtx('breath'), {R, T, L, TAG} = c
@@ -304,17 +311,16 @@ FIGURES['views-state'] = () => {
 
 // ---------------------------------------------------------------- 6. 연주 위치
 FIGURES['positions-strip'] = () => {
-  const c = makeCtx('strip'), {T, L, C, P} = c, step = 360 / 7, cx = 60 + step * 3.5
+  const c = makeCtx('strip'), {T, L, C} = c, step = 360 / 7, cx = 60 + step * 3.5
   const letters = 'ABCDEFG'.split('').map((letter, i) => {
     const x = 60 + step * (i + 0.5)
-    return i === 3 ? C(x, 196, 15, {fill: K.violet}) + T(x, 202, letter, {size: 17, weight: 800, tone: 'light', anchor: 'middle'}) : T(x, 202, letter, {size: 17, weight: 700, tone: 'muted', anchor: 'middle'})
+    return i === 3 ? C(x, 214, 15, {fill: K.violet}) + T(x, 220, letter, {size: 17, weight: 800, tone: 'light', anchor: 'middle'}) : T(x, 220, letter, {size: 17, weight: 700, tone: 'muted', anchor: 'middle'})
   }).join('')
-  const ring = `M${cx - 34} 126 a34 24 0 1 0 68 0 a34 24 0 1 0 -68 0`
-  return c.svg(480, 262, '연주 위치 A부터 G까지', '일곱 개 구멍 아래에 왼쪽부터 A, B, C, D, E, F, G가 놓여 있고 D가 처음 선택된 위치입니다.',
+  return c.svg(480, 280, '연주 위치 A부터 G까지', '일곱 개 구멍 아래에 왼쪽부터 A, B, C, D, E, F, G가 놓여 있고 D가 처음 선택된 위치입니다.',
     L(60, 38, 420, 38, {c: 'muted', arrow: 'both', w: 2}) + T(60, 24, '연주자의 왼쪽', {size: 15, tone: 'muted'}) + T(420, 24, '연주자의 오른쪽', {size: 15, tone: 'muted', anchor: 'end'}) +
-    frontFace(c, 40, 78) + P(ring, {stroke: K.lip, sw: 10}) + P(ring, {stroke: K.lipDark, sw: 2}) + letters +
-    T(240, 238, 'D는 처음 열었을 때 선택되어 있는 위치예요', {size: 15, tone: 'accent', anchor: 'middle'}) +
-    T(240, 256, '후면 시점(연주자 기준)에서 본 방향이에요', {size: 14, tone: 'muted', anchor: 'middle', weight: 500}))
+    frontFace(c, 40, 82) + mouth(c, cx, 130) + letters +
+    T(240, 256, 'D는 처음 열었을 때 선택되어 있는 위치예요', {size: 15, tone: 'accent', anchor: 'middle'}) +
+    T(240, 274, '후면 시점(연주자 기준)에서 본 방향이에요', {size: 14, tone: 'muted', anchor: 'middle', weight: 500}))
 }
 
 // ---------------------------------------------------------------- 7. 호흡 방향
@@ -337,18 +343,18 @@ FIGURES['breath-effect'] = () => {
 FIGURES['transparency-layers'] = () => {
   const c = makeCtx('layers'), {R, T, C, P, L} = c
   const rows = [
-    ['머리', '투명해져요 (0–100%)', 'warn', K.skin],
-    ['입술 윤곽', '항상 그대로 보여요', 'good', K.lip],
+    ['얼굴 윤곽', '점점 옅어져요 (0–100%)', 'warn', K.steelDark],
+    ['입술', '항상 그대로 보여요', 'good', K.lip],
     ['손', '영향 없어요 · 숨김 버튼 사용', 'ink', K.skin],
     ['하모니카', '항상 그대로 보여요', 'good', K.steel]
   ]
   const body = rows.map(([name, status, tone, color], i) => {
     const y = 12 + i * 58
     return R(8, y, 464, 50, {r: 12, fill: K.paper, stroke: K.line}) +
-      (i === 0 ? C(40, y + 25, 17, {fill: color, stroke: K.skinDark, sw: 2, opacity: 0.45, dash: '4 3'}) : i === 1 ? P(`M22 ${y + 25} a18 12 0 1 0 36 0 a18 12 0 1 0 -36 0`, {stroke: color, sw: 7}) : i === 2 ? R(24, y + 10, 32, 30, {r: 12, fill: color, stroke: K.skinDark, sw: 2}) : R(22, y + 12, 36, 26, {r: 6, fill: color, stroke: K.steelDark, sw: 2})) +
+      (i === 0 ? C(40, y + 25, 17, {fill: K.base, stroke: color, sw: 2.5, dash: '4 3'}) : i === 1 ? P(`M22 ${y + 25} a18 12 0 1 0 36 0 a18 12 0 1 0 -36 0`, {stroke: color, sw: 7}) : i === 2 ? R(24, y + 10, 32, 30, {r: 12, fill: color, stroke: K.skinDark, sw: 2}) : R(22, y + 12, 36, 26, {r: 6, fill: color, stroke: K.steelDark, sw: 2})) +
       T(78, y + 31, name, {size: 17, weight: 800}) + T(190, y + 31, status, {size: 15.5, tone})
   }).join('')
-  return c.svg(480, 248, '투명도의 영향을 받는 것', '머리만 투명해지고 입술 윤곽, 손, 하모니카는 투명도와 관계없이 그대로 보입니다.', body)
+  return c.svg(480, 248, '투명도의 영향을 받는 것', '얼굴 윤곽만 옅어지고 입술, 손, 하모니카는 투명도와 관계없이 그대로 보입니다.', body)
 }
 FIGURES['transparency-linked'] = () => {
   const c = makeCtx('linked'), {R, T, L, C, P} = c
@@ -370,7 +376,7 @@ FIGURES['hands-modes'] = () => {
     wah: L(x - 14, y, x + 14, y, {c: 'violet', arrow: 'both', w: 3}),
     manual: R(x - 15, y - 3, 30, 6, {r: 3, fill: K.line}) + C(x + 4, y, 8, {fill: K.violet, stroke: '#fff', sw: 2})
   })[kind]
-  const rows = [['hidden', '숨김', '입술·취구만 보기'], ['hold', '잡기', '기본 자세 · 컵 닫힘'], ['open', '컵 열기', '컵을 열어 둠'], ['wah', '와와', '열고 닫기 반복'], ['manual', '직접 조절', '슬라이더로 0–100%']]
+  const rows = [['hidden', '숨김', '입술·취구를 가까이 보기'], ['hold', '잡기', '기본 자세 · 컵 닫힘'], ['open', '컵 열기', '컵을 열어 둠'], ['wah', '와와', '열고 닫기 반복'], ['manual', '직접 조절', '슬라이더로 0–100%']]
   return c.svg(480, 282, '손 동작 다섯 가지', '숨김, 잡기, 컵 열기, 와와, 직접 조절 다섯 가지 손 동작과 각각의 뜻입니다.',
     rows.map(([kind, name, text], i) => {
       const y = 8 + i * 54
@@ -514,16 +520,16 @@ const lesson = (name, rows) => () => {
         (i < rows.length - 1 ? L(34, y + 48, 34, y + 54, {c: 'violet', arrow: 'end', w: 2.5}) : '')
     }).join(''))
 }
-FIGURES['lesson-lips'] = lesson('lipsflow', [['관찰 방향', '후면'], ['머리 투명도', '100%로 올리기'], ['연주 위치', 'A에서 G까지 차례로'], ['호흡 방향', '날숨과 들숨 비교']])
+FIGURES['lesson-lips'] = lesson('lipsflow', [['손 동작', '숨김'], ['관찰 방향', '후면'], ['연주 위치', 'A에서 G까지 차례로'], ['호흡 방향', '날숨과 들숨 비교']])
 FIGURES['lesson-cup'] = lesson('cupflow', [['관찰 방향', '오른쪽'], ['손 동작', '잡기'], ['손 동작', '컵 열기'], ['손 동작', '와와 · 속도 바꾸기']])
 FIGURES['lesson-compare'] = lesson('compareflow', [['악기 종류', '다이아토닉'], ['관찰 방향', '후면 · 구멍 모양 보기'], ['악기 종류', '크로매틱으로 바꾸기'], ['연주 위치', '새로 고르기']])
 
 // ---------------------------------------------------------------- 실제 화면 캡처 (번호 표시 포함)
-FIGURES['stage-parts'] = () => markedShot('first-screen', '처음 열었을 때의 3D 관찰 장면. 위쪽에 제목과 시점 표시, 아래쪽에 조작 안내와 입술 윤곽 범례가 있습니다.', [
+FIGURES['stage-parts'] = () => markedShot('first-screen', '처음 열었을 때의 3D 관찰 장면. 위쪽에 제목과 시점 표시, 아래쪽에 조작 안내와 입술 범례가 있습니다.', [
   {name: 'title', text: '장면 제목'},
   {name: 'badge', text: '시점 표시: 자유 시점, 정면, 후면, 왼쪽, 오른쪽'},
   {name: 'hint', text: '조작 안내: 드래그나 방향키로 회전'},
-  {name: 'legend', text: '입술 윤곽 범례: 장면 속 입술 선의 색'}
+  {name: 'legend', text: '입술 범례: 장면 속 입술의 색'}
 ])
 FIGURES['screen-map'] = () => markedShot('screen-map', '데스크톱 화면 전체. 위에 헤더, 그 아래에 3D 장면과 컨트롤, 맨 아래에 악기 종류가 있습니다.', [
   {name: 'menus', text: '학습 메뉴 네 개: 얼굴 투명도, 연주 위치, 호흡 방향, 연주 설명'},
@@ -556,7 +562,7 @@ FIGURES['ui-header'] = () => markedShot('ui-header', '휴대폰 폭의 헤더. �
   {name: 'manual', text: '매뉴얼: 이 안내서를 엽니다'}
 ])
 FIGURES['menu-transparency'] = () => markedShot('menu-transparency', '얼굴 투명도 메뉴를 연 모습. 슬라이더가 40퍼센트에 있습니다.', [
-  {name: 'value', text: '현재 투명도 값'}, {name: 'slider', text: '슬라이더: 0%는 불투명, 100%는 머리 숨김'},
+  {name: 'value', text: '현재 투명도 값'}, {name: 'slider', text: '슬라이더: 0%는 윤곽 보임, 100%는 윤곽 숨김'},
   {name: 'labels', text: '양 끝의 뜻'}, {name: 'hint', text: '입술은 항상 보인다는 안내'}
 ])
 FIGURES['menu-position'] = () => markedShot('menu-position', '연주 위치 메뉴를 연 모습. 관찰 위치 D가 선택되어 있습니다.', [
@@ -598,17 +604,17 @@ FIGURES['ui-fallback'] = () => markedShot('ui-fallback', '3D 장면을 표시하
 // ---------------------------------------------------------------- 실제 3D 장면 비교
 FIGURES['scene-drag'] = () => compare([
   {shot: 'first-screen', label: '처음 (자유 시점)', alt: '처음 열었을 때의 3D 장면'},
-  {shot: 'drag-right', label: '오른쪽으로 140픽셀 끈 뒤', alt: '장면을 오른쪽으로 끌어 돌린 뒤의 3D 장면. 하모니카가 가로로 보입니다.'}
+  {shot: 'drag-right', label: '오른쪽으로 140픽셀 끈 뒤', alt: '장면을 오른쪽으로 끌어 돌린 뒤의 3D 장면. 연주자의 비스듬한 뒤쪽에서 구멍과 입술 안쪽이 보입니다.'}
 ], 2)
 FIGURES['scene-pitch-shots'] = () => compare([
   {shot: 'scene-above', label: '↑ 위에서 본 모습', alt: '위쪽에서 내려다본 3D 장면'},
   {shot: 'scene-below', label: '↓ 아래에서 본 모습', alt: '아래쪽에서 올려다본 3D 장면'}
 ], 2)
 FIGURES['views-presets'] = () => compare([
-  {shot: 'view-front', label: '정면', alt: '정면에서 본 얼굴과 하모니카 앞면'},
-  {shot: 'view-back', label: '후면', alt: '뒤에서 본 머리와 하모니카'},
-  {shot: 'view-left', label: '왼쪽', alt: '연주자의 왼쪽에서 본 옆모습'},
-  {shot: 'view-right', label: '오른쪽', alt: '연주자의 오른쪽에서 본 옆모습'}
+  {shot: 'view-front', label: '정면', alt: '정면에서 본 얼굴 윤곽과 하모니카. 구멍 반대쪽이 보입니다.'},
+  {shot: 'view-back', label: '후면', alt: '연주자 뒤에서 본 하모니카. 구멍과 입술 안쪽이 보입니다.'},
+  {shot: 'view-left', label: '왼쪽', alt: '연주자의 왼쪽에서 본 얼굴 윤곽과 하모니카의 옆모습'},
+  {shot: 'view-right', label: '오른쪽', alt: '연주자의 오른쪽에서 본 얼굴 윤곽과 하모니카의 옆모습'}
 ], 2)
 FIGURES['positions-shots'] = () => compare([
   {shot: 'pos-a', label: 'A', alt: '입술이 왼쪽 끝 구멍에 닿은 후면 장면'},
@@ -616,10 +622,10 @@ FIGURES['positions-shots'] = () => compare([
   {shot: 'pos-g', label: 'G', alt: '입술이 오른쪽 끝 구멍에 닿은 후면 장면'}
 ], 3)
 FIGURES['transparency-steps'] = () => compare([
-  {shot: 'transp-0', label: '0% · 불투명', alt: '머리가 불투명한 후면 장면'},
-  {shot: 'transp-35', label: '35%', alt: '머리가 조금 비치는 후면 장면'},
-  {shot: 'transp-70', label: '70%', alt: '머리가 많이 비치는 후면 장면'},
-  {shot: 'transp-100', label: '100% · 머리 숨김', alt: '머리가 사라지고 입술 윤곽만 남은 후면 장면'}
+  {shot: 'transp-0', label: '0% · 윤곽 보임', alt: '얼굴 윤곽이 또렷하게 보이는 장면'},
+  {shot: 'transp-35', label: '35%', alt: '얼굴 윤곽이 조금 옅어진 장면'},
+  {shot: 'transp-70', label: '70%', alt: '얼굴 윤곽이 많이 옅어진 장면'},
+  {shot: 'transp-100', label: '100% · 윤곽 숨김', alt: '얼굴 윤곽이 사라지고 손과 하모니카만 남은 장면'}
 ], 2)
 FIGURES['hands-cup-steps'] = () => compare([
   {shot: 'hand-hold', label: '0% · 잡기', alt: '컵이 닫힌 손 모양'},
@@ -627,12 +633,12 @@ FIGURES['hands-cup-steps'] = () => compare([
   {shot: 'hand-open', label: '100% · 컵 열기', alt: '컵이 완전히 열린 손 모양'}
 ], 3)
 FIGURES['hands-framing'] = () => compare([
-  {shot: 'frame-hidden', label: '손 숨김: 얼굴과 하모니카가 크게', alt: '손을 숨긴 오른쪽 시점. 얼굴과 하모니카가 크게 보입니다.'},
-  {shot: 'hand-hold', label: '손 표시: 손까지 담도록 물러남', alt: '손을 보인 오른쪽 시점. 화면이 물러나 손까지 보입니다.'}
+  {shot: 'frame-hidden', label: '손 숨김: 입술과 하모니카를 가까이', alt: '손을 숨긴 오른쪽 시점. 입술과 하모니카가 크게 보입니다.'},
+  {shot: 'hand-hold', label: '손 표시: 얼굴과 두 손까지 담음', alt: '손을 보인 오른쪽 시점. 화면이 물러나 얼굴과 두 손이 모두 보입니다.'}
 ], 2)
 FIGURES['hands-occlusion'] = () => compare([
   {shot: 'occlusion-hold', label: '정면 · 잡기: 손이 입술을 가려요', alt: '정면에서 손이 얼굴과 입술을 가린 장면'},
-  {shot: 'occlusion-hidden', label: '정면 · 숨김: 입술이 보여요', alt: '정면에서 손을 숨겨 얼굴과 하모니카 앞면이 보이는 장면'}
+  {shot: 'occlusion-hidden', label: '정면 · 숨김: 입술이 보여요', alt: '정면에서 손을 숨겨 하모니카 위아래로 입술이 보이는 장면'}
 ], 2)
 FIGURES['instruments-shots'] = () => compare([
   {shot: 'inst-diatonic', label: '다이아토닉 · 구멍 7개', alt: '사각 구멍 일곱 개가 있는 다이아토닉 시제품'},

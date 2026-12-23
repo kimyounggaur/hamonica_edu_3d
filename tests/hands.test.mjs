@@ -1,303 +1,262 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { check, parseGlb, readAccessor, readImage } from '../glb.mjs';
+import { UNIT, lipMeshes } from '../anatomy.mjs';
+import { fromBase64, gunzip, readAsset, unpack } from '../packed.mjs';
 import {
-  CLIP, HAND_ASSET_WIDTH, HandMotion, HandRig, HandScene, MAX_JOINTS, SLEEVE, SPEED_RANGE, WAH_HZ,
-  handScale, loadHandAsset, parseHandAsset,
+  HAND_BOX, HARMONICA_WIDTH, HandMotion, HandScene, SLEEVE, SPEED_RANGE, WAH_HZ,
+  handScale, isForearm, loadHandAsset, prepareHands,
 } from '../hands.mjs';
 
-const bytes = new Uint8Array(await readFile(new URL('../assets/harmonica-hands-light.glb', import.meta.url)));
 const compact = JSON.parse(await readFile(new URL('../models/compact-study.json', import.meta.url), 'utf8'));
-const asset = parseHandAsset(bytes);
-const SCALE = handScale(compact.geometry.width);
+const NAMES = ['hands-light.txt', 'hands-pc.txt', 'skin-color.jpg', 'skin-normal.jpg', 'skin-orm.jpg'];
+/** The same map that the single-file build carries: text files as they are, pictures as base64. */
+const files = Object.fromEntries(await Promise.all(NAMES.map(async name =>
+  [`hands/${name}`, (await readFile(new URL(`../assets/hands/${name}`, import.meta.url))).toString(name.endsWith('.txt') ? 'utf8' : 'base64')])));
+const phone = await loadHandAsset({ small: true, files });
+const desktop = await loadHandAsset({ files });
+const assets = [['phone', phone], ['desktop', desktop]];
 
-/** A tiny but valid GLB: one JSON chunk and one BIN chunk, both padded to 4 bytes. */
-function makeGlb(json, bin = new Uint8Array(0)) {
-  const pad = (data, fill) => {
-    const out = new Uint8Array(Math.ceil(data.length / 4) * 4).fill(fill);
-    out.set(data);
-    return out;
-  };
-  const jsonChunk = pad(new TextEncoder().encode(JSON.stringify(json)), 0x20);
-  const binChunk = pad(bin, 0);
-  const out = new Uint8Array(12 + 8 + jsonChunk.length + 8 + binChunk.length);
-  const view = new DataView(out.buffer);
-  view.setUint32(0, 0x46546c67, true);
-  view.setUint32(4, 2, true);
-  view.setUint32(8, out.length, true);
-  view.setUint32(12, jsonChunk.length, true);
-  view.setUint32(16, 0x4e4f534a, true);
-  out.set(jsonChunk, 20);
-  const binStart = 20 + jsonChunk.length;
-  view.setUint32(binStart, binChunk.length, true);
-  view.setUint32(binStart + 4, 0x004e4942, true);
-  out.set(binChunk, binStart + 8);
+const maxDifference = (a, b) => a.reduce((worst, value, index) => Math.max(worst, Math.abs(value - b[index])), 0);
+const [LEFT, RIGHT] = [0, 1];
+
+/** A small container in the app's format. */
+function pack(head, parts) {
+  const bufferEntries = {};
+  const chunks = [];
+  let offset = 0;
+  const split = values => { const n = values.length; const out = new Uint8Array(n * 2); values.forEach((v, i) => { out[i] = v & 255; out[n + i] = (v >> 8) & 255; }); return out; };
+  for (const [name, { how, values, type }] of Object.entries(parts)) {
+    let bytes;
+    if (how === 'raw') bytes = new Uint8Array(values.buffer);
+    else if (how === 'tri') bytes = split(values.map((v, i) => v - (i ? values[i - 1] : 0)));
+    else {
+      const count = values.length / 3;
+      bytes = split([0, 1, 2].flatMap(c => Array.from({ length: count }, (_, i) => values[3 * i + c] - (i ? values[3 * (i - 1) + c] : 0))));
+    }
+    bufferEntries[name] = { offset, bytes: bytes.length, count: values.length, how, type };
+    chunks.push(bytes);
+    offset += bytes.length;
+  }
+  const json = new TextEncoder().encode(JSON.stringify({ ...head, buffers: bufferEntries }));
+  const out = new Uint8Array(8 + json.length + offset);
+  new DataView(out.buffer).setUint32(0, 0x444e4848, true);
+  new DataView(out.buffer).setUint32(4, json.length, true);
+  out.set(json, 8);
+  let at = 8 + json.length;
+  for (const chunk of chunks) { out.set(chunk, at); at += chunk.length; }
   return out;
 }
 
-const maxDifference = (a, b) => a.reduce((worst, value, index) => Math.max(worst, Math.abs(value - b[index])), 0);
+test('H01 · the container gives back what was stored, and damaged files are refused with a clear message', () => {
+  const bytes = pack({ step: 0.01 }, {
+    flags: { how: 'raw', values: new Uint8Array([3, 0, 255]), type: 'uint8' },
+    wide: { how: 'raw', values: new Uint16Array([1, 40000]), type: 'uint16' },
+    tri: { how: 'tri', values: [0, 1, 2, 2, 1, 700] },
+    left: { how: 'diff', values: [100, -200, 300, 90, -250, 32000] },
+    right0: { how: 'diff', values: [1000, 2000, 3000, 1100, 1900, -3000] },
+    right1: { how: 'diff', values: [5, -5, 10, 0, 1, -1] }, // the step from right0
+  });
+  const { head, buffers } = unpack(bytes);
+  assert.equal(head.step, 0.01);
+  assert.deepEqual([...buffers.flags], [3, 0, 255]);
+  assert.deepEqual([...buffers.wide], [1, 40000]);
+  assert.deepEqual([...buffers.tri], [0, 1, 2, 2, 1, 700]);
+  const near = (actual, expected) => assert.ok(maxDifference(actual, expected) < 1e-4, `${[...actual]} is not ${expected}`);
+  near(buffers.left, [1, -2, 3, 0.9, -2.5, 320]);
+  near(buffers.right0, [10, 20, 30, 11, 19, -30]);
+  near(buffers.right1, [10.05, 19.95, 30.1, 11, 19.01, -30.01]);
 
-test('H01 · GLB reader accepts a valid container and rejects damaged ones with a clear message', () => {
-  const good = makeGlb({ asset: { version: '2.0' } }, new Uint8Array([1, 2, 3, 4]));
-  const parsed = parseGlb(good);
-  assert.equal(parsed.json.asset.version, '2.0');
-  assert.deepEqual([...parsed.bin], [1, 2, 3, 4]);
-  assert.equal(parseGlb(good.buffer).json.asset.version, '2.0', 'plain ArrayBuffers are accepted too');
-
-  const badMagic = good.slice();
-  badMagic[0] = 0;
-  const badVersion = good.slice();
-  badVersion[4] = 1;
-  const truncated = good.slice(0, good.length - 2); // ends inside the BIN chunk's data
-  const noBinChunk = good.slice(0, good.length - 12); // JSON chunk only
-  const brokenJson = makeGlb({ asset: {} });
-  brokenJson[20] = 0x7b + 1; // "{" becomes "|": no longer JSON
-  for (const [damaged, message] of [
-    [new Uint8Array(8), /GLB 크기/], [badMagic, /GLB 머리말/], [badVersion, /glTF 버전/],
-    [truncated, /청크 길이/], [noBinChunk, /JSON·BIN 청크/], [brokenJson, /JSON 청크/],
-    [null, /GLB 입력/], ['glb', /GLB 입력/],
-  ]) {
-    assert.throws(() => parseGlb(damaged), error => error instanceof TypeError && message.test(error.message));
+  const magic = bytes.slice(); magic[0] = 0;
+  const longHeader = bytes.slice(); new DataView(longHeader.buffer).setUint32(4, 1e6, true);
+  const badHeader = bytes.slice(); badHeader[8] = 0x7c; // "{" becomes "|"
+  for (const [damaged, message] of [[new Uint8Array(3), /크기/], ['text', /크기/], [magic, /머리말/], [longHeader, /머리말 길이/],
+    [badHeader, /머리말 내용/], [bytes.slice(0, bytes.length - 1), /right1/]]) {
+    assert.throws(() => unpack(damaged), error => error instanceof TypeError && message.test(error.message));
   }
-  assert.throws(() => check(false, '필드'), /손 모델 데이터 오류: 필드/);
-  check(true, 'never thrown');
 });
 
-test('H01 · accessors honour strides and normalization, and refuse anything out of range or sparse', () => {
-  const bin = new Uint8Array(48);
-  const view = new DataView(bin.buffer);
-  // Two VEC3 floats with a 16-byte stride (4 bytes of padding after each) ...
-  [1, 2, 3].forEach((value, k) => view.setFloat32(k * 4, value, true));
-  [4, 5, 6].forEach((value, k) => view.setFloat32(16 + k * 4, value, true));
-  // ... then four normalized unsigned bytes in their own region.
-  bin.set([0, 255, 51, 128], 32);
-  const gltf = {
-    bin,
-    json: {
-      bufferViews: [{ byteOffset: 0, byteLength: 28, byteStride: 16 }, { byteOffset: 32, byteLength: 4 }],
-      accessors: [
-        { bufferView: 0, componentType: 5126, count: 2, type: 'VEC3' },
-        { bufferView: 1, componentType: 5121, count: 4, type: 'SCALAR', normalized: true },
-        { bufferView: 0, componentType: 5126, count: 99, type: 'VEC3' },
-        { bufferView: 0, componentType: 5126, count: 2, type: 'VEC3', sparse: { count: 1 } },
-        { bufferView: 0, componentType: 1234, count: 2, type: 'VEC3' },
-        { bufferView: 7, componentType: 5126, count: 1, type: 'SCALAR' },
-      ],
-      images: [{ bufferView: 1, mimeType: 'image/png', name: 'pixel' }, { uri: 'external.png' }],
-    },
-  };
-  const strided = readAccessor(gltf, 0);
-  assert.deepEqual([...strided.array], [1, 2, 3, 4, 5, 6]);
-  assert.deepEqual([strided.count, strided.width], [2, 3]);
-  const normalized = readAccessor(gltf, 1);
-  assert.ok(normalized.array instanceof Float32Array);
-  assert.deepEqual([...normalized.array].map(value => Math.round(value * 255)), [0, 255, 51, 128]);
-  for (const index of [2, 3, 4, 5, 9]) assert.throws(() => readAccessor(gltf, index), TypeError, `accessor ${index}`);
-  assert.equal(readImage(gltf, 0).mime, 'image/png');
-  assert.equal(readImage(gltf, 0).name, 'pixel');
-  assert.deepEqual([...readImage(gltf, 0).bytes], [0, 255, 51, 128]);
-  assert.throws(() => readImage(gltf, 1), /이미지 1/, 'external image files are not supported');
-});
-
-test('H02 · the shipped asset has the rig, meshes, textures and clips that the viewer relies on', () => {
-  assert.equal(asset.skins.length, 2, 'one skin per hand');
-  for (const skin of asset.skins) {
-    assert.equal(skin.joints.length, MAX_JOINTS);
-    assert.equal(skin.inverseBind.length, MAX_JOINTS * 16);
-    assert.equal(asset.nodes[skin.joints[0]].name.endsWith('forearm'), true, 'joint 0 is the forearm');
-    assert.equal(asset.nodes[skin.joints[1]].name.endsWith('wrist'), true, 'joint 1 is the wrist');
-  }
-  assert.deepEqual(asset.meshes.map(mesh => mesh.name).sort(), ['Hand_L', 'Hand_R']);
-  assert.deepEqual(asset.meshes.map(mesh => mesh.side).sort(), ['L', 'R']);
-  for (const mesh of asset.meshes) {
-    assert.ok(mesh.count > 10000 && mesh.indices.length / 3 > 15000 && mesh.indices.length / 3 < 25000);
-    assert.equal(mesh.indices.length % 3, 0);
-    assert.ok(mesh.indices.every(index => index < mesh.count));
-    assert.ok(mesh.positions.every(Number.isFinite) && mesh.normals.every(Number.isFinite));
-    for (let v = 0; v < mesh.count; v += 1) {
-      const sum = mesh.weights[v * 4] + mesh.weights[v * 4 + 1] + mesh.weights[v * 4 + 2] + mesh.weights[v * 4 + 3];
-      assert.ok(Math.abs(sum - 1) < 1e-3, `vertex ${v} weights sum to ${sum}`);
+test('H02 · both hand files hold two complete hands with their skin, and stay small', () => {
+  for (const [name, asset] of assets) {
+    assert.equal(asset.steps, 9, 'nine steps of the opening');
+    assert.deepEqual(asset.hands.map(hand => [hand.side, hand.poses.length, hand.shade.length]), [['left', 1, 9], ['right', 9, 9]]);
+    for (const { indices, uvs, poses, shade } of asset.hands) {
+      const count = poses[0].positions.length / 3;
+      assert.ok(count <= 65536 && indices.every(i => i < count) && indices.length % 3 === 0);
+      assert.equal(uvs.length, count * 2);
+      assert.ok(uvs.every(n => n >= 0 && n <= 1));
+      for (const { positions, normals, tangents } of poses) {
+        assert.equal(positions.length, count * 3);
+        assert.ok(positions.every(n => Number.isFinite(n) && Math.abs(n) < 300));
+        for (let v = 0; v < count; v += 7) {
+          const n = normals.subarray(3 * v, 3 * v + 3), t = tangents.subarray(4 * v, 4 * v + 4);
+          assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-3, `${name}: normal ${v}`);
+          assert.ok(Math.abs(Math.hypot(t[0], t[1], t[2]) - 1) < 1e-3 && Math.abs(t[3]) === 1, `${name}: tangent ${v}`);
+        }
+      }
+      for (const values of shade) assert.ok(values.length === count && values.every(n => n >= 0 && n <= 1), 'shade is a share of light');
+    }
+    for (const [key, { mime, bytes }] of Object.entries(asset.images)) {
+      assert.equal(mime, 'image/jpeg');
+      assert.deepEqual([...bytes.slice(0, 2)], [0xff, 0xd8], `${key} is a JPEG`);
     }
   }
-  for (const [key, image] of Object.entries(asset.images)) {
-    assert.deepEqual([...image.bytes.slice(0, 4)], [0x89, 0x50, 0x4e, 0x47], `${key} is a PNG`);
-    assert.equal(image.mime, 'image/png');
-  }
-  assert.deepEqual([...asset.clips.keys()].sort(), [CLIP.closed, CLIP.open, CLIP.wah].sort());
-  assert.ok(Math.abs(asset.clips.get(CLIP.wah).duration - 1) < 1e-6, 'Wah_Loop lasts one second');
-  assert.equal(handScale(compact.geometry.width), compact.geometry.width / HAND_ASSET_WIDTH);
-  assert.ok(Math.abs(SCALE - 62.255) < 0.01, 'one scene unit is about 16 mm');
+  const triangles = asset => asset.hands[LEFT].indices.length / 3;
+  assert.ok(triangles(phone) < 25000 && triangles(desktop) > 2 * triangles(phone));
+  const size = names => names.reduce((sum, name) => sum + files[`hands/${name}`].length * (name.endsWith('.txt') ? 1 : 0.75), 0);
+  const skin = NAMES.filter(name => name.endsWith('.jpg'));
+  assert.ok(size(['hands-light.txt', ...skin]) < 1.0e6, 'a phone downloads less than 1 MB');
+  assert.ok(size(['hands-pc.txt', ...skin]) < 2.0e6, 'a computer less than 2 MB');
+  assert.equal(handScale(compact.geometry.width), compact.geometry.width / HARMONICA_WIDTH);
+  assert.ok(Math.abs(handScale(compact.geometry.width) - 62.255) < 0.01, 'one scene unit is about 16 mm');
 });
 
-test('H02 · parseHandAsset rejects a GLB without the hand rig, and loadHandAsset reads base64 or a URL', async () => {
-  assert.throws(() => parseHandAsset(makeGlb({ asset: { version: '2.0' } }, new Uint8Array(4))), /장면 구성/);
-  assert.throws(() => parseHandAsset(new Uint8Array(64)), /GLB/);
-
-  const base64 = Buffer.from(bytes).toString('base64');
-  const wrapped = base64.replace(/(.{76})/g, '$1\n');
-  assert.equal((await loadHandAsset({ base64: wrapped })).meshes.length, 2, 'wrapped base64 decodes');
+test('H02 · the right file is loaded: small for phones, and whatever the single-file build carries', async () => {
+  const { 'hands/hands-light.txt': _, ...single } = files;
+  assert.equal((await loadHandAsset({ small: true, files: single })).hands[LEFT].indices.length, desktop.hands[LEFT].indices.length);
+  await assert.rejects(loadHandAsset({ files: { ...single, 'hands/hands-pc.txt': 'AAAA' } }));
+  await assert.rejects(loadHandAsset({ files: {} }), /내장 파일이 없습니다/);
 
   const original = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
   const requested = [];
   try {
     globalThis.fetch = async (url, options) => {
-      requested.push([String(url), options]);
-      return String(url).includes('missing')
-        ? { ok: false }
-        : { ok: true, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) };
+      const name = String(url).split('/assets/')[1];
+      requested.push([name, options.signal]);
+      if (!files[name]) return { ok: false };
+      return { ok: true, text: async () => files[name], arrayBuffer: async () => fromBase64(files[name]).buffer };
     };
-    assert.equal((await loadHandAsset({ url: 'https://example.test/hands.glb' })).clips.size, 3);
-    await assert.rejects(loadHandAsset({ url: 'https://example.test/missing.glb' }), /손 모델 파일/);
-    const controller = new AbortController();
-    await loadHandAsset({ url: 'https://example.test/hands.glb', signal: controller.signal });
-    assert.equal(requested.at(-1)[1].signal, controller.signal, 'the abort signal reaches fetch');
-    await loadHandAsset();
-    assert.match(requested.at(-1)[0], /assets\/harmonica-hands-light\.glb$/, 'default location next to the module');
+    const { signal } = new AbortController();
+    const asset = await loadHandAsset({ small: true, signal });
+    assert.equal(asset.hands[LEFT].indices.length, phone.hands[LEFT].indices.length);
+    assert.deepEqual(requested.map(([name]) => name).sort(), ['hands/hands-light.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg']);
+    assert.ok(requested.every(([, given]) => given === signal), 'the abort signal reaches every request');
+    await assert.rejects(readAsset('hands/missing.txt'), /불러올 수 없습니다/);
   } finally {
     if (original) Object.defineProperty(globalThis, 'fetch', original);
     else delete globalThis.fetch;
   }
 });
 
-test('H03 · Wah_Loop is exactly closed → open → closed, so openness 0..1 reuses the authored poses', () => {
-  const rig = new HandRig(asset);
-  const wah = asset.clips.get(CLIP.wah);
-  const worlds = {};
-  const snapshot = (name, time) => {
-    rig.sample(name, time);
-    rig.update();
-    return Float32Array.from(rig.world);
-  };
-  worlds.closed = snapshot(CLIP.closed, 0);
-  worlds.open = snapshot(CLIP.open, 0);
-  worlds.wahStart = snapshot(CLIP.wah, 0);
-  worlds.wahMiddle = snapshot(CLIP.wah, wah.duration / 2);
-  worlds.wahEnd = snapshot(CLIP.wah, wah.duration);
-
-  assert.ok(maxDifference(worlds.closed, worlds.wahStart) < 2e-3, 'Wah(0) is the closed hold');
-  assert.ok(maxDifference(worlds.closed, worlds.wahEnd) < 2e-3, 'Wah(1 s) is the closed hold again');
-  assert.ok(maxDifference(worlds.open, worlds.wahMiddle) < 2e-3, 'Wah(0.5 s) is the open pose');
-  assert.ok(maxDifference(worlds.closed, worlds.open) > 0.02, 'the two poses really differ');
-
-  rig.setOpenness(0);
-  assert.ok(maxDifference(rig.world, worlds.closed) < 2e-3);
-  rig.setOpenness(1);
-  assert.ok(maxDifference(rig.world, worlds.open) < 2e-3);
-  assert.equal(rig.setOpenness(7), 1, 'openness is clamped');
-  assert.equal(rig.setOpenness(-3), 0);
-  assert.equal(rig.setOpenness(NaN), 0);
-  assert.throws(() => rig.sample('No_Such_Clip', 0), /클립/);
+test('H02 · incomplete hand data is refused before anything is drawn', async () => {
+  const data = unpack(await gunzip(fromBase64(files['hands/hands-light.txt'])));
+  const change = (head, buffers) => prepareHands({ head: { ...data.head, ...head }, buffers: { ...data.buffers, ...buffers } }, phone.images);
+  await assert.rejects(change({ kind: 'face' }, {}), /손 모델 데이터 오류: 구성/);
+  await assert.rejects(change({}, { right8: undefined }), /자세/);
+  await assert.rejects(change({}, { tri: data.buffers.tri.map((v, i) => (i ? v : 65535)) }), /삼각형/);
+  await assert.rejects(change({ arm: undefined }, {}), /그늘과 팔/);
+  assert.throws(() => new HandScene({ hands: [] }), /구성/);
 });
 
 test('H03 · opening the cup moves the right hand smoothly and monotonically, and the left hand stays put', () => {
-  const rig = new HandRig(asset);
-  const nodeIndex = (prefix) => asset.skins[prefix === 'L_' ? 0 : 1].joints
-    .filter(node => asset.nodes[node].name.startsWith(prefix));
-  const [leftJoints, rightJoints] = [nodeIndex('L_'), nodeIndex('R_')];
-  assert.equal(leftJoints.length, MAX_JOINTS);
-  assert.equal(rightJoints.length, MAX_JOINTS);
-  const position = node => [12, 13, 14].map(k => rig.world[node * 16 + k]);
-  const distance = (a, b) => Math.hypot(...a.map((v, i) => v - b[i]));
+  for (const [name, asset] of assets) {
+    const scene = new HandScene(asset);
+    const [left, right] = scene.hands;
+    const home = { left: left.positions.slice(), right: right.positions.slice() };
+    // the farthest-travelling point of the hand itself
+    const arm = asset.hands[RIGHT].arms[0];
+    let previous = 0;
+    for (let step = 1; step <= 40; step += 1) {
+      const before = right.positions.slice();
+      assert.equal(scene.setOpenness(step / 40), step / 40);
+      let travel = 0, jump = 0;
+      for (let v = 0; v < right.positions.length; v += 3) {
+        const d = (a, b) => Math.hypot(a[v] - b[v], a[v + 1] - b[v + 1], a[v + 2] - b[v + 2]);
+        jump = Math.max(jump, d(right.positions, before));
+        if (!isForearm(home.right, v, arm)) travel = Math.max(travel, d(right.positions, home.right));
+      }
+      assert.ok(travel >= previous - 1e-3, `${name}: travel shrank at ${step / 40}`);
+      assert.ok(jump < 9, `${name}: ${jump.toFixed(1)} mm in one fortieth of the opening`);
+      previous = travel;
+    }
+    assert.ok(previous > 40 && previous < 130, `${name}: the cup opens by ${previous.toFixed(0)} mm`);
+    assert.deepEqual(left.positions, home.left, 'the holding hand does not move at all');
 
-  rig.setOpenness(0);
-  const home = Object.fromEntries([...leftJoints, ...rightJoints].map(node => [node, position(node)]));
-  let previous = 0;
-  let leftTravel = 0;
-  for (let step = 1; step <= 20; step += 1) {
-    rig.setOpenness(step / 20);
-    const travel = Math.max(...rightJoints.map(node => distance(position(node), home[node])));
-    assert.ok(travel >= previous - 1e-6, `travel shrank at ${step / 20}: ${travel} < ${previous}`);
-    previous = travel;
-    leftTravel = Math.max(leftTravel, ...leftJoints.map(node => distance(position(node), home[node])));
+    scene.setOpenness(0);
+    assert.ok(maxDifference(right.positions, home.right) < 1e-4, 'and it closes back to where it started');
+    assert.equal(scene.setOpenness(7), 1, 'openness is clamped');
+    assert.equal(scene.setOpenness(-3), 0);
+    assert.equal(scene.setOpenness(NaN), 0);
   }
-  assert.ok(previous > 0.02 && previous < 0.12, `the cup opens by ${(previous * 1000).toFixed(1)} mm`);
-  assert.ok(leftTravel < 0.5e-3, `the holding hand moved ${(leftTravel * 1000).toFixed(2)} mm`);
 });
 
-test('H04 · closed pose is the bind pose: skinned vertices equal the stored ones at scene scale', () => {
-  const rig = new HandRig(asset);
-  rig.setOpenness(0);
-  for (let skin = 0; skin < asset.skins.length; skin += 1) {
-    const rows = rig.skinRows(skin, SCALE);
-    for (let joint = 0; joint < MAX_JOINTS; joint += 1) {
-      const expected = [SCALE, 0, 0, 0, 0, SCALE, 0, 0, 0, 0, SCALE, 0];
-      assert.ok(maxDifference(rows.subarray(joint * 12, joint * 12 + 12), expected) < SCALE * 1e-5, `skin ${skin} joint ${joint}`);
+test('H04 · the hands hold the instrument: fingers on the covers and nothing inside it', () => {
+  for (const [name, asset] of assets) {
+    const scene = new HandScene(asset);
+    let deepest = 0;
+    for (let step = 0; step <= 16; step += 1) {
+      scene.setOpenness(step / 16);
+      for (const { positions } of scene.hands) {
+        for (let v = 0; v < positions.length; v += 3) {
+          const [x, y, z] = [Math.abs(positions[v]), Math.abs(positions[v + 1]), positions[v + 2]];
+          deepest = Math.max(deepest, Math.min(51 - x, 10 - y, -z, z + 27));
+        }
+      }
+    }
+    assert.ok(deepest < 0.8, `${name}: ${deepest.toFixed(2)} mm inside the instrument`);
+    // the left hand grips: index finger on the upper cover, thumb under the lower one
+    const { positions } = scene.hands[LEFT];
+    const touching = [0, 0];
+    for (let v = 0; v < positions.length; v += 3) {
+      if (Math.abs(positions[v]) > 51 || positions[v + 2] > 0 || positions[v + 2] < -27) continue;
+      if (Math.abs(positions[v + 1] - 10) < 0.6) touching[0] += 1;
+      if (Math.abs(positions[v + 1] + 10) < 0.6) touching[1] += 1;
+    }
+    assert.ok(touching.every(n => n > 15), `${name}: points touching above and below: ${touching}`);
+  }
+});
+
+test('H04 · the lips have room between the fingers at every hole, whether the cup is open or closed', () => {
+  const { vertices } = lipMeshes(compact.geometry.height);
+  const lips = Array.from({ length: vertices.length / 6 }, (_, i) => [...vertices.subarray(6 * i, 6 * i + 3)].map(n => n / UNIT)).filter(p => p[2] < 1);
+  for (const [name, asset] of assets) {
+    const scene = new HandScene(asset);
+    for (const openness of [0, 0.5, 1]) {
+      scene.setOpenness(openness);
+      const near = scene.hands.flatMap(({ positions }) => {
+        const out = [];
+        for (let v = 0; v < positions.length; v += 3) if (positions[v + 2] > -22 && Math.abs(positions[v + 1]) < 32) out.push(positions.subarray(v, v + 3));
+        return out;
+      });
+      for (const { id, contact } of compact.positions) {
+        let gap = Infinity;
+        for (const [x, y, z] of lips) for (const p of near) gap = Math.min(gap, (x + contact[0] / UNIT - p[0]) ** 2 + (y - p[1]) ** 2 + (z - p[2]) ** 2);
+        assert.ok(Math.sqrt(gap) > 1.8, `${name}, ${id}, cup ${openness}: lips and fingers are ${Math.sqrt(gap).toFixed(1)} mm apart`);
+      }
     }
   }
-  asset.meshes.forEach((mesh, index) => {
-    const skinned = rig.skinVertices(index, SCALE);
-    const stored = Float32Array.from(mesh.positions, value => value * SCALE);
-    assert.ok(maxDifference(skinned, stored) < 1e-3, `${mesh.name} deviates ${maxDifference(skinned, stored)}`);
-  });
 });
 
-test('H04 · the GPU row layout is the same affine matrix as the full 4x4 skin matrix', () => {
-  const rig = new HandRig(asset);
-  for (const openness of [0, 0.37, 1]) {
-    rig.setOpenness(openness);
-    for (let skin = 0; skin < asset.skins.length; skin += 1) {
-      const full = rig.skinMatrices(skin, SCALE, new Float32Array(MAX_JOINTS * 16));
-      const rows = rig.skinRows(skin, SCALE);
-      for (let joint = 0; joint < MAX_JOINTS; joint += 1) {
-        for (let row = 0; row < 3; row += 1) {
-          for (let col = 0; col < 4; col += 1) {
-            const fromFull = full[joint * 16 + col * 4 + row];
-            assert.ok(Math.abs(rows[joint * 12 + row * 4 + col] - fromFull) < 1e-3 * Math.max(1, Math.abs(fromFull)));
+test('H05 · the camera box covers both hands over the whole motion, without the forearms, and not much more', () => {
+  for (const [name, asset] of assets) {
+    const scene = new HandScene(asset);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let step = 0; step <= 8; step += 1) {
+      scene.setOpenness(step / 8);
+      scene.hands.forEach(({ positions }, side) => {
+        const { arms } = asset.hands[side];
+        const arm = arms[Math.min(step, arms.length - 1)];
+        for (let v = 0; v < positions.length; v += 3) {
+          if (isForearm(positions, v, arm)) continue;
+          for (let axis = 0; axis < 3; axis += 1) {
+            lo[axis] = Math.min(lo[axis], positions[v + axis] / 1000);
+            hi[axis] = Math.max(hi[axis], positions[v + axis] / 1000);
           }
         }
-        const bottom = [3, 7, 11, 15].map(k => full[joint * 16 + k]);
-        assert.ok(maxDifference(bottom, [0, 0, 0, 1]) < 1e-6, `joint ${joint} is not affine: ${bottom}`);
-      }
+      });
+    }
+    for (let axis = 0; axis < 3; axis += 1) {
+      assert.ok(HAND_BOX[0][axis] <= lo[axis] && HAND_BOX[1][axis] >= hi[axis], `${name}: axis ${axis} reaches ${lo[axis]}..${hi[axis]}`);
+      assert.ok(lo[axis] - HAND_BOX[0][axis] < 0.0015 && HAND_BOX[1][axis] - hi[axis] < 0.0015, `${name}: axis ${axis} is wider than needed`);
     }
   }
 });
 
-test('H04 · skinned vertices stay finite and the hand really deforms when the cup opens', () => {
-  const rig = new HandRig(asset);
-  rig.setOpenness(0);
-  const closed = asset.meshes.map((_, index) => rig.skinVertices(index, SCALE));
-  rig.setOpenness(1);
-  asset.meshes.forEach((mesh, index) => {
-    const open = rig.skinVertices(index, SCALE);
-    assert.ok(open.every(Number.isFinite));
-    const moved = maxDifference(open, closed[index]);
-    if (mesh.side === 'R') assert.ok(moved > 0.3, `right hand moved only ${moved} scene units`);
-    else assert.ok(moved < 0.01, `left hand moved ${moved} scene units`);
-  });
-});
-
-test('H05 · framing bounds cover both hands over the whole motion, without the forearm stubs', () => {
-  const scene = new HandScene(asset);
-  const [lo, hi] = scene.sceneBounds(SCALE);
-  assert.ok(lo.every(Number.isFinite) && hi.every(Number.isFinite));
-  lo.forEach((value, axis) => assert.ok(value < hi[axis]));
-  // The harmonica is 6.35 units wide; both hands wrap around it, so they reach past both of its ends.
-  assert.ok(lo[0] < -compact.geometry.width / 2 && hi[0] > compact.geometry.width / 2);
-  assert.ok(lo[2] < -1 && hi[2] > 1, 'hands span the body depth in z');
-
-  // Every non-arm vertex, at the extremes and in between, lies inside the reported box.
-  const rig = new HandRig(asset);
-  const slack = 1e-3;
-  for (const openness of [0, 0.2, 0.5, 0.8, 1]) {
-    rig.setOpenness(openness);
-    asset.meshes.forEach((mesh, index) => {
-      const points = rig.skinVertices(index, SCALE);
-      for (let v = 0; v < mesh.count; v += 1) {
-        let arm = 0;
-        for (let k = 0; k < 4; k += 1) if (mesh.joints[v * 4 + k] <= 1) arm += mesh.weights[v * 4 + k];
-        if (arm > 0.5) continue;
-        for (let axis = 0; axis < 3; axis += 1) {
-          const value = points[v * 3 + axis];
-          assert.ok(value >= lo[axis] - slack && value <= hi[axis] + slack, `axis ${axis}: ${value} outside ${lo[axis]}..${hi[axis]}`);
-        }
-      }
-    });
+test('H05 · the shade follows the cup: the hands brighten as it opens', () => {
+  const mean = values => values.reduce((sum, n) => sum + n, 0) / values.length;
+  for (const [name, asset] of assets) for (const { side, shade } of asset.hands) {
+    assert.ok(mean(shade.at(-1)) > mean(shade[0]) + 0.01, `${name} ${side}: ${mean(shade[0]).toFixed(3)} → ${mean(shade.at(-1)).toFixed(3)}`);
   }
-  // Measuring bounds must leave the pose where it was.
-  const before = Float32Array.from(scene.rig.world);
-  scene.rig.framingBounds(1);
-  assert.deepEqual([...scene.rig.world], [...before]);
 });
 
 test('H06 · motion: hold and open settle without overshoot, and never snap when the mode changes', () => {
@@ -373,8 +332,7 @@ test('H06 · motion: wah loops once per second at speed 1, scales with speed, an
   assert.equal(crossings(fast), 8);
   for (const values of [slow, normal, fast]) {
     assert.ok(values.every(value => value >= 0 && value <= 1));
-    // The spring lags the triangle a little (more at higher speed). The authored clip is eased at both
-    // ends, so these clip-time values are >96 % of the visible travel; H08 checks that in pose space.
+    // The spring lags the triangle a little, more at higher speed; H08 checks the visible travel.
     assert.ok(Math.max(...values.slice(120)) > 0.88, 'the cup reaches nearly fully open');
     assert.ok(Math.min(...values.slice(120)) < 0.12, 'and nearly fully closed');
   }
@@ -417,108 +375,81 @@ test('H06 · motion: long frames are limited, and reduced motion removes the eas
   assert.ok(seen.size > 40, 'wah still sweeps through the whole range');
 });
 
-test('H07 · sleeves: closed tubes bound to the forearm joint, outward-facing, and wide enough for the forearm', () => {
-  const scene = new HandScene(asset);
-  assert.equal(scene.sleeves.length, 2);
-  scene.sleeves.forEach((sleeve, skin) => {
-    assert.equal(sleeve.skin, skin);
-    assert.equal(sleeve.sleeve, true);
-    assert.equal(sleeve.side, asset.meshes.find(mesh => mesh.skin === skin).side);
-    assert.equal(sleeve.count, (SLEEVE.rings + 1) * SLEEVE.segments + SLEEVE.segments + 1);
-    assert.equal(sleeve.indices.length, (SLEEVE.rings * SLEEVE.segments * 2 + SLEEVE.segments) * 3);
-    assert.ok(sleeve.indices.every(index => index < sleeve.count));
-    for (let v = 0; v < sleeve.count; v += 1) {
-      assert.equal(sleeve.joints[v * 4], 0, 'joint 0 is the forearm');
-      assert.deepEqual([...sleeve.weights.subarray(v * 4, v * 4 + 4)], [1, 0, 0, 0]);
-      assert.ok(Math.abs(Math.hypot(...sleeve.normals.subarray(v * 3, v * 3 + 3)) - 1) < 1e-4, 'unit normals');
-    }
-    assert.ok(sleeve.positions.every(Number.isFinite));
+test('H07 · sleeves: rings around the forearm, facing outward, wide enough for the arm, fading toward the elbow', () => {
+  for (const [name, asset] of assets) {
+    const scene = new HandScene(asset);
+    scene.hands.forEach(({ sleeve }, side) => {
+      const count = (SLEEVE.rings + 1) * SLEEVE.segments;
+      assert.equal(sleeve.positions.length, count * 3);
+      assert.equal(sleeve.indices.length, SLEEVE.rings * SLEEVE.segments * 6);
+      assert.ok(sleeve.indices.every(i => i < count));
+      assert.ok(sleeve.positions.every(Number.isFinite));
+      assert.equal(sleeve.occ[0], 0);
+      assert.equal(sleeve.occ.at(-1), 1);
+      assert.ok(sleeve.occ.every((n, i) => i === 0 || n >= sleeve.occ[i - 1]), 'reach grows from cuff to elbow');
 
-    // Winding: every triangle's face normal agrees with the analytic outward normals of its vertices.
-    let outward = 0;
-    for (let t = 0; t < sleeve.indices.length; t += 3) {
-      const [a, b, c] = [0, 1, 2].map(k => sleeve.indices[t + k]);
-      const p = i => [...sleeve.positions.subarray(i * 3, i * 3 + 3)];
-      const [pa, pb, pc] = [p(a), p(b), p(c)];
-      const u = pb.map((v, k) => v - pa[k]);
-      const w = pc.map((v, k) => v - pa[k]);
-      const face = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
-      const vertexNormal = [0, 1, 2].map(k => sleeve.normals[a * 3 + k] + sleeve.normals[b * 3 + k] + sleeve.normals[c * 3 + k]);
-      if (face[0] * vertexNormal[0] + face[1] * vertexNormal[1] + face[2] * vertexNormal[2] > 0) outward += 1;
-    }
-    assert.equal(outward, sleeve.indices.length / 3, 'counter-clockwise triangles face outward');
-  });
-
-  // Forearm-only vertices of the hand mesh, in the forearm joint's frame: inside the sleeve up to its open end.
-  const rig = new HandRig(asset);
-  rig.setOpenness(0);
-  asset.meshes.forEach((mesh, skin) => {
-    const bind = asset.skins[skin].inverseBind.subarray(0, 16); // forearm joint: world → joint
-    let inspected = 0;
-    for (let v = 0; v < mesh.count; v += 1) {
-      if (mesh.joints[v * 4] !== 0 || mesh.weights[v * 4] < 0.999) continue;
-      const [x, y, z] = [0, 1, 2].map(row => bind[row] * mesh.positions[v * 3] + bind[4 + row] * mesh.positions[v * 3 + 1] +
-        bind[8 + row] * mesh.positions[v * 3 + 2] + bind[12 + row]);
-      if (y < SLEEVE.y0 || y > SLEEVE.y1) continue;
-      const t = (y - SLEEVE.y0) / (SLEEVE.y1 - SLEEVE.y0);
-      const f = 1 + 0.06 * (1 - t) + 0.05 * Math.max(0, (t - 0.85) / 0.15);
-      assert.ok((x / (SLEEVE.rx * f)) ** 2 + (z / (SLEEVE.rz * f)) ** 2 < 1, `forearm vertex ${v} pokes through the sleeve`);
-      inspected += 1;
-    }
-    assert.ok(inspected > 50, `${mesh.name}: ${inspected} forearm vertices inspected`);
-  });
+      const [wx, wy, wz, dx, dy, dz] = asset.hands[side].arms[0];
+      const about = (P, v) => {
+        const q = [P[v] - wx, P[v + 1] - wy, P[v + 2] - wz];
+        const t = q[0] * dx + q[1] * dy + q[2] * dz;
+        return [t, Math.hypot(q[0] - dx * t, q[1] - dy * t, q[2] - dz * t)];
+      };
+      // every normal points away from the arm's axis
+      for (let v = 0; v < sleeve.positions.length; v += 3) {
+        const [t] = about(sleeve.positions, v);
+        const away = [0, 1, 2].reduce((sum, k) => sum + sleeve.normals[v + k] * (sleeve.positions[v + k] - [wx + dx * t, wy + dy * t, wz + dz * t][k]), 0);
+        assert.ok(away > 0);
+      }
+      // the arm inside: its widest point at each distance is narrower than the widest point of the cloth there
+      const { positions } = asset.hands[side].poses[0];
+      const widest = (P, from, to) => { let r = 0; for (let v = 0; v < P.length; v += 3) { const [t, d] = about(P, v); if (t >= from && t < to && d < 70) r = Math.max(r, d); } return r; };
+      for (let t = SLEEVE.from + 5; t < 90; t += 12) {
+        const arm = widest(positions, t, t + 12), cloth = widest(sleeve.positions, t - 7, t + 19);
+        assert.ok(arm > 10 && cloth > arm, `${name}, side ${side}, ${t} mm: arm ${arm.toFixed(1)}, cloth ${cloth.toFixed(1)}`);
+      }
+    });
+  }
 });
 
-test('H08 · HandScene poses the rig from the motion and reports whether it is still moving', () => {
-  const scene = new HandScene(asset);
+test('H08 · HandScene poses the hands from the motion and tells the renderer when there is something new', () => {
+  const scene = new HandScene(phone);
+  const { version } = scene;
   assert.equal(scene.openness, 0);
   assert.equal(scene.update(1 / 60), false, 'a held pose is idle');
-  const leftClosed = Float32Array.from(scene.boneRows(0, SCALE));
-  const rightClosed = Float32Array.from(scene.boneRows(1, SCALE));
+  assert.equal(scene.version, version, 'and sends nothing');
+  const [left, right] = scene.hands;
+  assert.deepEqual(left.changes, ['occ'], 'only the shade of the still hand changes');
+  assert.deepEqual(right.changes, ['positions', 'normals', 'tangents', 'occ']);
+  const closed = right.positions.slice(), light = left.occ.slice(), cuff = right.sleeve.positions.slice();
 
   scene.configure({ mode: 'open' });
   assert.equal(scene.update(1 / 60), true);
-  assert.ok(scene.openness > 0 && scene.openness < 1);
-  assert.ok(maxDifference(rightClosed, scene.boneRows(1, SCALE)) > 1e-3, 'the right hand skin moved');
-
+  assert.ok(scene.openness > 0 && scene.openness < 1 && scene.version > version);
   let guard = 0;
   while (scene.update(1 / 60) && guard++ < 200);
   assert.equal(scene.openness, 1);
-  assert.equal(scene.rows.length, 2);
-  assert.ok(scene.rows.every(rows => rows.length === MAX_JOINTS * 12));
-  assert.ok(maxDifference(leftClosed, scene.boneRows(0, SCALE)) < 1e-3 * SCALE, 'the holding hand never moves');
+  assert.deepEqual(right.positions, phone.hands[RIGHT].poses.at(-1).positions);
+  assert.ok(maxDifference(light, left.occ) > 0.05 && maxDifference(cuff, right.sleeve.positions) > 5, 'shade and sleeve follow');
 
   scene.configure({ mode: 'hold' });
   guard = 0;
   while (scene.update(1 / 60) && guard++ < 200);
-  assert.ok(maxDifference(rightClosed, scene.boneRows(1, SCALE)) < 1e-4 * SCALE, 'and the cup closes back to the bind pose');
+  assert.ok(maxDifference(closed, right.positions) < 1e-3, 'and the cup closes back');
+  assert.deepEqual(closed, phone.hands[RIGHT].poses[0].positions, 'the stored steps are never written to');
 });
 
-test('H08 · even at the fastest wah the cup still opens and closes almost completely in pose space', () => {
-  const scene = new HandScene(asset);
-  const probe = asset.skins[1].joints.find(node => asset.nodes[node].name === 'R_index-finger-tip');
-  assert.ok(probe !== undefined);
-  const position = () => [12, 13, 14].map(k => scene.rig.world[probe * 16 + k]);
-  const home = position();
-  const travel = () => Math.hypot(...position().map((value, axis) => value - home[axis]));
-  scene.rig.setOpenness(1);
-  const full = travel();
-  scene.rig.setOpenness(0);
-  assert.ok(full > 0.02, 'the probe joint really travels');
-
-  for (const speed of SPEED_RANGE) {
-    const fresh = new HandScene(asset);
-    fresh.configure({ mode: 'wah', speed });
+test('H08 · even at the fastest wah the cup still opens and closes almost completely', () => {
+  for (const [speed, most] of [[SPEED_RANGE[0], 0.94], [1, 0.92], [SPEED_RANGE[1], 0.88]]) {
+    const scene = new HandScene(phone);
+    scene.configure({ mode: 'wah', speed });
     let [low, high] = [Infinity, 0];
-    for (let frame = 0; frame < 4 * 120; frame += 1) {
-      fresh.update(1 / 120);
-      if (frame < 120) continue;
-      const here = [12, 13, 14].map(k => fresh.rig.world[probe * 16 + k]);
-      const moved = Math.hypot(...here.map((value, axis) => value - home[axis]));
-      low = Math.min(low, moved);
-      high = Math.max(high, moved);
+    for (let frame = 0; frame < 4 * 60; frame += 1) {
+      scene.motion.update(1 / 60);
+      if (frame < 60) continue;
+      low = Math.min(low, scene.motion.value);
+      high = Math.max(high, scene.motion.value);
     }
-    assert.ok(high > 0.94 * full, `speed ${speed}: opens to ${(100 * high / full).toFixed(1)} %`);
-    assert.ok(low < 0.06 * full, `speed ${speed}: closes to ${(100 * low / full).toFixed(1)} %`);
+    assert.ok(high > most, `speed ${speed}: opens to ${(100 * high).toFixed(1)} %`);
+    assert.ok(low < 1 - most, `speed ${speed}: closes to ${(100 * low).toFixed(1)} %`);
   }
 });

@@ -7,10 +7,10 @@ const read = path => readFile(new URL(path, root), 'utf8')
 const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const escapeScript = code => code.replace(/<\/script/gi, '<\\/script')
 
-const [html, css, domain, anatomy, scene, app, glb, hands, handsGl, modelFiles, handAsset, manualShots, manualFigures, manualContent, manualViewer, shotFiles] = await Promise.all([
+const [html, css, domain, anatomy, scene, app, packed, hands, handsGl, modelFiles, manualShots, manualFigures, manualContent, manualViewer, shotFiles] = await Promise.all([
   read('index.html'), read('styles.css'), read('domain.mjs'), read('anatomy.mjs'), read('scene.mjs'), read('app.mjs'),
-  read('glb.mjs'), read('hands.mjs'), read('hands-gl.mjs'),
-  readdir(new URL('models/', root)), readFile(new URL('assets/harmonica-hands-light.glb', root)),
+  read('packed.mjs'), read('hands.mjs'), read('hands-gl.mjs'),
+  readdir(new URL('models/', root)),
   read('manual-shots.mjs'), read('manual-figures.mjs'), read('manual-content.mjs'), read('manual.mjs'),
   readdir(new URL('assets/manual/', root))
 ])
@@ -29,12 +29,19 @@ const link = (code, imports) => {
   return code
 }
 const domainUrl = JSON.stringify(moduleUrl(domain))
-const handsUrl = JSON.stringify(moduleUrl(link(hands, {'./glb.mjs': JSON.stringify(moduleUrl(glb))})))
-const handsGlUrl = JSON.stringify(moduleUrl(link(handsGl, {'./hands.mjs': handsUrl})))
+const packedUrl = JSON.stringify(moduleUrl(packed))
+const anatomyUrl = JSON.stringify(moduleUrl(link(anatomy, {'./packed.mjs': packedUrl})))
+const handsUrl = JSON.stringify(moduleUrl(link(hands, {'./packed.mjs': packedUrl})))
+const handsGlUrl = JSON.stringify(moduleUrl(link(handsGl, {})))
 const sceneUrl = JSON.stringify(moduleUrl(link(scene, {
-  './domain.mjs': domainUrl, './anatomy.mjs': JSON.stringify(moduleUrl(anatomy)),
-  './hands.mjs': handsUrl, './hands-gl.mjs': handsGlUrl
+  './domain.mjs': domainUrl, './anatomy.mjs': anatomyUrl, './hands.mjs': handsUrl, './hands-gl.mjs': handsGlUrl
 })))
+// 손과 머리 파일은 경로를 이름으로 하는 base64 지도로 넣는다. 파일이 하나뿐이므로 손은 고운 쪽(PC용)만 담는다.
+const assets = {}
+for (const path of ['hands/hands-pc.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg', 'head/head.txt']) {
+  const bytes = await readFile(new URL('assets/' + path, root))
+  assets[path] = path.endsWith('.txt') ? bytes.toString('utf8').replace(/\s+/g, '') : bytes.toString('base64')
+}
 // 매뉴얼은 처음 열 때만 불러오는 모듈이다. 사진은 하나의 JSON 지도로 넣고, 내용이 같은 사진은 한 번만 담는다.
 const shotsUrl = JSON.stringify(moduleUrl(manualShots))
 const figuresUrl = JSON.stringify(moduleUrl(link(manualFigures, {'./manual-shots.mjs': shotsUrl})))
@@ -48,12 +55,12 @@ for (const file of shotFiles.filter(name => name.endsWith('.webp')).sort()) {
   if (firstFileOf.has(digest)) shotImages[file] = '=' + firstFileOf.get(digest)
   else { firstFileOf.set(digest, file); shotImages[file] = bytes.toString('base64') }
 }
-const source = link(app, {'./domain.mjs': domainUrl, './hands.mjs': handsUrl, './scene.mjs': sceneUrl, './manual.mjs': manualUrl})
+const source = link(app, {'./domain.mjs': domainUrl, './anatomy.mjs': anatomyUrl, './hands.mjs': handsUrl, './scene.mjs': sceneUrl, './manual.mjs': manualUrl})
 const portable = html
   .replace('<link rel="stylesheet" href="./styles.css">', () => '<style>\n' + css + '</style>')
   .replace('<script type="module" src="./app.mjs"></script>', () =>
     '<script type="application/json" id="offline-models">' + JSON.stringify(models).replaceAll('<', '\\u003c') +
-    '</script>\n  <script type="application/octet-stream" id="offline-hands">' + handAsset.toString('base64') +
+    '</script>\n  <script type="application/json" id="offline-assets">' + JSON.stringify(assets) +
     '</script>\n  <script type="application/json" id="offline-manual">' + JSON.stringify(shotImages) +
     '</script>\n  <script type="module">\n' + escapeScript(source) + '</script>')
 const dist = new URL('dist/', root)
