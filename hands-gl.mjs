@@ -1,54 +1,32 @@
-// GPU side of the hands for the raw WebGL1 viewer: GPU skinning plus a normal-mapped skin shader.
-// The CPU side (rig, clips, motion, sleeves) lives in hands.mjs and survives a lost context.
-import { MAX_JOINTS } from './hands.mjs';
-
+// GPU side of the hands for the raw WebGL1 viewer: a normal-mapped skin shader over the points that hands.mjs works out.
+// The CPU side survives a lost context, so the GPU objects can always be made again from it.
 const SLEEVE_COLOR = [0.22, 0.28, 0.40];
 
-// Joint matrices arrive as three vec4 rows per joint (affine), so 26 joints use 78 uniform vectors,
-// comfortably inside the 128 that every WebGL1 device must offer.
 const VERTEX = `
 attribute vec3 aPosition;
 attribute vec3 aNormal;
 attribute vec4 aTangent;
 attribute vec2 aUv;
-attribute vec4 aJoints;
-attribute vec4 aWeights;
+attribute float aOcc;
 uniform mat4 uView;
 uniform mat4 uProjection;
 uniform vec3 uOffset;
-uniform vec4 uBones[${MAX_JOINTS * 3}];
+uniform float uScale;
 varying vec3 vPosition;
 varying vec3 vNormal;
 varying vec4 vTangent;
 varying vec2 vUv;
-void skin(float joint, float weight, vec4 p, vec3 n, vec3 t,
-    inout vec3 position, inout vec3 normal, inout vec3 tangent) {
-  if (weight <= 0.0) return;
-  int base = int(joint + 0.5) * 3;
-  vec4 r0 = uBones[base];
-  vec4 r1 = uBones[base + 1];
-  vec4 r2 = uBones[base + 2];
-  position += weight * vec3(dot(r0, p), dot(r1, p), dot(r2, p));
-  normal += weight * vec3(dot(r0.xyz, n), dot(r1.xyz, n), dot(r2.xyz, n));
-  tangent += weight * vec3(dot(r0.xyz, t), dot(r1.xyz, t), dot(r2.xyz, t));
-}
+varying float vOcc;
 void main() {
-  vec4 p = vec4(aPosition, 1.0);
-  vec3 position = vec3(0.0);
-  vec3 normal = vec3(0.0);
-  vec3 tangent = vec3(0.0);
-  skin(aJoints.x, aWeights.x, p, aNormal, aTangent.xyz, position, normal, tangent);
-  skin(aJoints.y, aWeights.y, p, aNormal, aTangent.xyz, position, normal, tangent);
-  skin(aJoints.z, aWeights.z, p, aNormal, aTangent.xyz, position, normal, tangent);
-  skin(aJoints.w, aWeights.w, p, aNormal, aTangent.xyz, position, normal, tangent);
-  vPosition = position + uOffset;
-  vNormal = normalize(normal);
-  vTangent = vec4(normalize(tangent), aTangent.w);
+  vPosition = aPosition * uScale + uOffset;
+  vNormal = aNormal;
+  vTangent = aTangent;
   vUv = aUv;
+  vOcc = aOcc;
   gl_Position = uProjection * uView * vec4(vPosition, 1.0);
 }`;
 
-// Shading stays in display space, like the portrait, so skin and metal sit in one picture.
+// Display-space shading, like the portrait and the instrument, so skin and metal sit in one picture.
 const FRAGMENT = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
 precision highp float;
@@ -60,20 +38,25 @@ uniform sampler2D uNormalMap;
 uniform sampler2D uOrm;
 uniform vec3 uEye;
 uniform vec3 uCloth;
-uniform float uOpacity;
 uniform float uSleeve;
 varying vec3 vPosition;
 varying vec3 vNormal;
 varying vec4 vTangent;
 varying vec2 vUv;
+varying float vOcc;
 void main() {
   vec3 n = normalize(vNormal);
   vec3 v = normalize(uEye - vPosition);
   vec3 key = normalize(vec3(-0.48, 0.75, -0.65));
   vec3 fill = normalize(vec3(0.52, 0.37, 0.72));
   vec3 color;
-  if (uSleeve > 0.5) {
-    if (!gl_FrontFacing) n = -n;
+  float opacity = 1.0;
+  if (uSleeve > 0.5) { // vOcc runs from 0 at the cuff's edge to 1 near the elbow
+    if (!gl_FrontFacing) {
+      if (vOcc > 0.3) discard; // the inside shows only at the cuff
+      n = -n;
+    }
+    opacity = 1.0 - smoothstep(0.45, 1.0, vOcc);
     float wrapped = clamp((dot(n, key) + 0.38) / 1.38, 0.0, 1.0);
     float fillLight = max(0.0, dot(n, fill));
     float sheen = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 2.4);
@@ -81,76 +64,65 @@ void main() {
     if (!gl_FrontFacing) color *= 0.52;
   } else {
     vec3 t = normalize(vTangent.xyz - n * dot(n, vTangent.xyz));
-    vec3 b = cross(n, t) * vTangent.w;
+    vec3 b = cross(n, t) * sign(vTangent.w);
     vec3 m = texture2D(uNormalMap, vUv).xyz * 2.0 - 1.0;
-    n = normalize(t * m.x + b * m.y + n * m.z);
+    vec3 ng = n;
+    n = normalize(t * m.x + b * m.y + n * max(m.z, 0.2));
     vec3 albedo = texture2D(uBase, vUv).rgb;
     vec3 orm = texture2D(uOrm, vUv).rgb;
-    float ao = mix(1.0, orm.r, 0.6);
-    float wrapped = clamp((dot(n, key) + 0.42) / 1.42, 0.0, 1.0);
+    float ao = mix(1.0, orm.r, 0.6) * mix(1.0, vOcc, 0.8);
+    vec3 soft = normalize(mix(n, ng, 0.55)); // skin scatters light, so the colour channels turn into shade differently
+    vec3 wrapped = vec3(
+      clamp((dot(soft, key) + 0.55) / 1.55, 0.0, 1.0),
+      clamp((dot(soft, key) + 0.42) / 1.42, 0.0, 1.0),
+      clamp((dot(n, key) + 0.36) / 1.36, 0.0, 1.0));
     float fillLight = max(0.0, dot(n, fill));
+    float back = max(0.0, dot(n, normalize(vec3(0.55, 0.25, -0.8))));
     float edge = pow(1.0 - clamp(dot(v, n), 0.0, 1.0), 2.9);
-    float spec = pow(max(0.0, dot(n, normalize(key + v))), mix(64.0, 16.0, orm.g));
-    color = albedo * (0.45 + 0.54 * wrapped + 0.18 * fillLight) * ao;
-    color += vec3(1.0, 0.86, 0.76) * spec * (1.0 - orm.g) * 0.16 * ao;
-    color += albedo * vec3(0.17, 0.045, 0.025) * edge * (0.3 + 0.7 * fillLight);
+    float spec = pow(max(0.0, dot(n, normalize(key + v))), mix(48.0, 12.0, orm.g));
+    vec3 aoc = pow(vec3(ao), vec3(0.75, 0.98, 1.08)); // creases stay warm
+    color = albedo * (0.42 + 0.56 * wrapped + 0.20 * fillLight + 0.10 * back) * aoc;
+    color += vec3(1.0, 0.90, 0.82) * spec * (1.0 - orm.g) * 0.22 * ao;
+    color += albedo * vec3(0.17, 0.045, 0.025) * edge * (0.3 + 0.7 * fillLight) * ao;
   }
-  gl_FragColor = vec4(color, uOpacity);
+  gl_FragColor = vec4(color, opacity);
 }`;
 
-function compile(gl, type, source) {
-  const shader = gl.createShader(type);
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const log = gl.getShaderInfoLog(shader);
-    gl.deleteShader(shader);
-    throw new Error(log || '손 셰이더 초기화 실패');
-  }
-  return shader;
-}
+/** Shader name, array of the hand, numbers per point. */
+const ATTRIBUTES = [['aPosition', 'positions', 3], ['aNormal', 'normals', 3], ['aTangent', 'tangents', 4], ['aUv', 'uvs', 2], ['aOcc', 'occ', 1]];
+const UNIFORMS = ['uView', 'uProjection', 'uOffset', 'uScale', 'uEye', 'uCloth', 'uSleeve', 'uBase', 'uNormalMap', 'uOrm'];
 
 function makeProgram(gl) {
-  const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
-  let fragment;
+  const shaders = [];
   let program;
   try {
-    fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
-    program = gl.createProgram();
-    gl.attachShader(program, vertex);
-    gl.attachShader(program, fragment);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) || '손 프로그램 연결 실패');
+    for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]]) {
+      const shader = gl.createShader(type);
+      shaders.push(shader);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || '손 셰이더 초기화 실패');
     }
-    const attribute = name => gl.getAttribLocation(program, name);
-    const uniform = name => gl.getUniformLocation(program, name);
+    program = gl.createProgram();
+    for (const shader of shaders) gl.attachShader(program, shader);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || '손 프로그램 연결 실패');
     return {
       program,
-      attributes: {
-        position: attribute('aPosition'), normal: attribute('aNormal'), tangent: attribute('aTangent'),
-        uv: attribute('aUv'), joints: attribute('aJoints'), weights: attribute('aWeights'),
-      },
-      uniforms: {
-        view: uniform('uView'), projection: uniform('uProjection'), offset: uniform('uOffset'),
-        bones: uniform('uBones'), base: uniform('uBase'), normalMap: uniform('uNormalMap'), orm: uniform('uOrm'),
-        eye: uniform('uEye'), cloth: uniform('uCloth'), opacity: uniform('uOpacity'), sleeve: uniform('uSleeve'),
-      },
+      attributes: Object.fromEntries(ATTRIBUTES.map(([name]) => [name, gl.getAttribLocation(program, name)])),
+      uniforms: Object.fromEntries(UNIFORMS.map(name => [name, gl.getUniformLocation(program, name)])),
     };
   } catch (error) {
     if (program) gl.deleteProgram(program);
     throw error;
   } finally {
-    gl.deleteShader(vertex);
-    if (fragment) gl.deleteShader(fragment);
+    for (const shader of shaders) gl.deleteShader(shader);
   }
 }
 
-const isPowerOfTwo = n => n > 0 && (n & (n - 1)) === 0;
-
 /**
  * Decode the three skin textures once. The bitmaps are plain memory, so they can be uploaded again
- * after a lost WebGL context without decoding the PNGs a second time.
+ * after a lost WebGL context without decoding the pictures a second time.
  * @param {{images: Record<'base'|'normal'|'orm', {mime:string, bytes:Uint8Array}>}} asset
  */
 export async function decodeHandTextures(asset, { signal } = {}) {
@@ -168,7 +140,7 @@ export async function decodeHandTextures(asset, { signal } = {}) {
 }
 
 export class HandRenderer {
-  /** @param {WebGLRenderingContext} gl @param {HandScene} scene (see hands.mjs) */
+  /** @param {WebGLRenderingContext} gl @param {import('./hands.mjs').HandScene} scene */
   constructor(gl, scene) {
     this.gl = gl;
     this.scene = scene;
@@ -176,31 +148,31 @@ export class HandRenderer {
     this.textures = [];
     this.shader = null;
     this.ready = false;
+    this.version = scene.version;
     try {
       this.shader = makeProgram(gl);
-      this.meshes = [...scene.asset.meshes, ...scene.sleeves].map(mesh => this.upload(mesh));
+      for (const hand of scene.hands) {
+        this.meshes.push(this.upload(hand, ATTRIBUTES.map(([, name]) => name), hand.changes, false),
+          this.upload(hand.sleeve, ['positions', 'normals', 'occ'], hand.moves ? ['positions', 'normals'] : [], true));
+      }
     } catch (error) {
       this.dispose();
       throw error;
     }
   }
 
-  upload(mesh) {
+  /** One buffer per array; the ones in `changes` are sent again whenever the hands move. */
+  upload(source, names, changes, sleeve) {
     const { gl } = this;
-    const make = (target, data) => {
+    const make = (target, data, usage) => {
       const buffer = gl.createBuffer();
       gl.bindBuffer(target, buffer);
-      gl.bufferData(target, data, gl.STATIC_DRAW);
+      gl.bufferData(target, data, usage);
       return buffer;
     };
-    const record = {
-      skin: mesh.skin, sleeve: Boolean(mesh.sleeve), count: mesh.indices.length,
-      position: make(gl.ARRAY_BUFFER, mesh.positions), normal: make(gl.ARRAY_BUFFER, mesh.normals),
-      tangent: make(gl.ARRAY_BUFFER, mesh.tangents), uv: make(gl.ARRAY_BUFFER, mesh.uvs),
-      joints: make(gl.ARRAY_BUFFER, mesh.joints), weights: make(gl.ARRAY_BUFFER, mesh.weights),
-      index: make(gl.ELEMENT_ARRAY_BUFFER, mesh.indices),
-    };
-    return record;
+    const buffers = Object.fromEntries(names.map(name =>
+      [name, make(gl.ARRAY_BUFFER, source[name], changes.includes(name) ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW)]));
+    return { source, sleeve, changes, buffers, count: source.indices.length, index: make(gl.ELEMENT_ARRAY_BUFFER, source.indices, gl.STATIC_DRAW) };
   }
 
   /** Upload decoded bitmaps. Until this runs the hands are simply not drawn. */
@@ -216,12 +188,9 @@ export class HandRenderer {
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-      const mipmapped = isPowerOfTwo(bitmap.width) && isPowerOfTwo(bitmap.height);
-      if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+      gl.generateMipmap(gl.TEXTURE_2D); // all three are square powers of two
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, mipmapped ? gl.REPEAT : gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, mipmapped ? gl.REPEAT : gl.CLAMP_TO_EDGE);
       if (anisotropy && limit > 1) gl.texParameterf(gl.TEXTURE_2D, anisotropy.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(4, limit));
       return texture;
     });
@@ -230,48 +199,53 @@ export class HandRenderer {
 
   /**
    * @param {{view:ArrayLike<number>, projection:ArrayLike<number>, eye:ArrayLike<number>,
-   *   scale:number, offset:ArrayLike<number>, opacity?:number}} frame
+   *   scale:number, offset:ArrayLike<number>}} frame scale: scene units per metre
    * @returns {boolean} whether anything was drawn
    */
-  draw({ view, projection, eye, scale, offset, opacity = 1 }) {
+  draw({ view, projection, eye, scale, offset }) {
     if (!this.ready) return false;
     const { gl, shader } = this;
     const { attributes, uniforms } = shader;
+    if (this.version !== this.scene.version) {
+      for (const mesh of this.meshes) {
+        for (const name of mesh.changes) {
+          gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffers[name]);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, mesh.source[name]);
+        }
+      }
+      this.version = this.scene.version;
+    }
     gl.useProgram(shader.program);
-    gl.uniformMatrix4fv(uniforms.view, false, view);
-    gl.uniformMatrix4fv(uniforms.projection, false, projection);
-    gl.uniform3fv(uniforms.eye, eye);
-    gl.uniform3fv(uniforms.offset, offset);
-    gl.uniform3fv(uniforms.cloth, SLEEVE_COLOR);
-    gl.uniform1f(uniforms.opacity, opacity);
-    [uniforms.base, uniforms.normalMap, uniforms.orm].forEach((location, unit) => {
+    gl.uniformMatrix4fv(uniforms.uView, false, view);
+    gl.uniformMatrix4fv(uniforms.uProjection, false, projection);
+    gl.uniform3fv(uniforms.uEye, eye);
+    gl.uniform3fv(uniforms.uOffset, offset);
+    gl.uniform1f(uniforms.uScale, scale / 1000);
+    gl.uniform3fv(uniforms.uCloth, SLEEVE_COLOR);
+    [uniforms.uBase, uniforms.uNormalMap, uniforms.uOrm].forEach((location, unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, this.textures[unit]);
       gl.uniform1i(location, unit);
     });
-    const layout = [
-      ['position', 3, gl.FLOAT], ['normal', 3, gl.FLOAT], ['tangent', 4, gl.FLOAT],
-      ['uv', 2, gl.FLOAT], ['joints', 4, gl.UNSIGNED_BYTE], ['weights', 4, gl.FLOAT],
-    ];
-    for (const [name] of layout) gl.enableVertexAttribArray(attributes[name]);
-
-    let boundSkin = -1;
     for (const mesh of this.meshes) {
-      if (mesh.skin !== boundSkin) {
-        gl.uniform4fv(uniforms.bones, this.scene.boneRows(mesh.skin, scale));
-        boundSkin = mesh.skin;
-      }
-      if (mesh.sleeve) gl.disable(gl.CULL_FACE);
-      else gl.enable(gl.CULL_FACE);
-      gl.uniform1f(uniforms.sleeve, mesh.sleeve ? 1 : 0);
-      for (const [name, size, type] of layout) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh[name]);
-        gl.vertexAttribPointer(attributes[name], size, type, false, 0, 0);
+      gl.uniform1f(uniforms.uSleeve, mesh.sleeve ? 1 : 0);
+      // The sleeves are open at the cuff, so both sides count, and they fade out toward the elbow.
+      if (mesh.sleeve) { gl.disable(gl.CULL_FACE); gl.enable(gl.BLEND); }
+      else { gl.enable(gl.CULL_FACE); gl.disable(gl.BLEND); }
+      for (const [name, key, size] of ATTRIBUTES) {
+        const location = attributes[name];
+        if (location < 0) continue;
+        if (mesh.buffers[key]) {
+          gl.enableVertexAttribArray(location);
+          gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buffers[key]);
+          gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0);
+        } else gl.disableVertexAttribArray(location);
       }
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.index);
       gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
     }
-    for (const [name] of layout) gl.disableVertexAttribArray(attributes[name]);
+    gl.disable(gl.BLEND);
+    for (const location of Object.values(attributes)) if (location >= 0) gl.disableVertexAttribArray(location);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
@@ -288,7 +262,8 @@ export class HandRenderer {
     const { gl } = this;
     this.releaseTextures();
     for (const mesh of this.meshes) {
-      for (const key of ['position', 'normal', 'tangent', 'uv', 'joints', 'weights', 'index']) gl.deleteBuffer(mesh[key]);
+      for (const buffer of Object.values(mesh.buffers)) gl.deleteBuffer(buffer);
+      gl.deleteBuffer(mesh.index);
     }
     this.meshes = [];
     if (this.shader) gl.deleteProgram(this.shader.program);

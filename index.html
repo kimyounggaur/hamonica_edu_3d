@@ -40,7 +40,7 @@
             <div class="field transparency-field">
               <div class="field-title"><label for="transparency">얼굴 투명도</label><output id="transparency-value" for="transparency">0%</output></div>
               <input type="range" id="transparency" aria-label="얼굴 투명도" value="0" min="0" max="100" step="1" aria-valuetext="0%" aria-describedby="transparency-help">
-              <div id="transparency-help" class="range-labels"><span>0% · 불투명</span><span>100% · 머리 숨김</span></div>
+              <div id="transparency-help" class="range-labels"><span>0% · 윤곽 보임</span><span>100% · 윤곽 숨김</span></div>
               <p class="field-hint">입술은 투명도와 관계없이 표시됩니다.</p>
             </div>
           </div>
@@ -71,7 +71,7 @@
           <summary>연주 설명<svg class="icon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
           <div class="menu-popover learning">
             <div class="learning-position" id="learning-position">살펴볼 위치를 선택하세요.</div>
-            <p id="learning-breath">입술 윤곽과 취구가 만나는 곳을 관찰해 보세요.</p>
+            <p id="learning-breath">입술과 취구가 만나는 곳을 관찰해 보세요.</p>
             <div class="result"><svg class="icon" aria-hidden="true"><use href="#icon-note"/></svg><div><span id="note-label">음 정보 · 검증 대기</span><p id="learning-result">실제 모델의 규격과 음 배열 확인이 필요합니다.</p></div></div>
           </div>
         </details>
@@ -100,7 +100,7 @@
           </div>
           <div class="stage-bottom">
             <span id="viewer-help"><svg class="icon" aria-hidden="true"><use href="#icon-drag"/></svg>드래그 · 방향키로 회전</span>
-            <span class="stage-legend"><span></span>입술 윤곽</span>
+            <span class="stage-legend"><span></span>입술</span>
           </div>
         </div>
         <div class="head-transparency-control">
@@ -109,7 +109,8 @@
             <output id="head-transparency-value" for="head-transparency">0%</output>
           </div>
           <input type="range" id="head-transparency" min="0" max="100" step="1" value="0" aria-valuetext="0%" aria-describedby="head-transparency-help">
-          <div class="head-transparency-help" id="head-transparency-help"><span>0% · 불투명</span><span>100% · 머리 숨김 · 입술 유지</span></div>
+          <div class="head-transparency-help" id="head-transparency-help"><span>0% · 윤곽 보임</span><span>100% · 윤곽 숨김 · 입술 유지</span></div>
+          <p id="head-note" class="field-hint" role="status" hidden>얼굴 윤곽을 불러오지 못했습니다. 입술과 손은 그대로 볼 수 있어요.</p>
         </div>
         <div class="hand-control" id="hand-control">
           <div class="hand-control-heading">
@@ -177,7 +178,7 @@
       <div class="guide-content">
         <div><h3>임시 방향 기준 · 연주자 기준</h3><p>정면은 연주자의 앞, 후면은 뒤에서 바라봅니다. 왼쪽과 오른쪽은 연주자의 좌우입니다. 자유 회전은 연주 위치를 바꾸지 않습니다.</p></div>
         <div><h3>접촉 위치와 음 정보</h3><p>화면에서 위치를 고르는 것은 관찰을 위한 조작입니다. 실제로는 취구에 입술을 대고 숨을 내쉬거나 들이마십니다. 예시 취구 배열은 실제 제품의 구멍 번호나 규격을 뜻하지 않습니다.</p></div>
-        <div><h3>참고 자료</h3><p>Drive 자료의 입술 선과 정면·측면 접촉 구도를 참고해 3D 형상을 제작했습니다. 임시 형상이며 실제 조성, 음 배열, 계이름 표기는 검증이 필요합니다.</p></div>
+        <div><h3>참고 자료</h3><p>Drive 자료의 입술 선과 정면·측면 접촉 구도를 참고해 3D 형상을 제작했습니다. 얼굴 윤곽과 손의 형태는 공개 인체 모델 MHR(Meta, Apache 2.0)을, 손 피부는 Microsoft Rocketbox(MIT)를 고쳐 만들었습니다. 임시 형상이며 실제 조성, 음 배열, 계이름 표기는 검증이 필요합니다.</p></div>
       </div>
     </details>
   </main>

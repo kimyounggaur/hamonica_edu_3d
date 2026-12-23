@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { loadFace } from '../anatomy.mjs';
 import { Viewer } from '../scene.mjs';
 
 const compact = await readFixture('compact-study');
 const slide = await readFixture('slide-study');
+const face = await loadFace({ files: { 'head/head.txt': await readFile(new URL('../assets/head/head.txt', import.meta.url), 'utf8') } });
+const [LIPS, FILM, FACE] = [1, 2, 3]; // what the shader is told to draw
 
 async function readFixture(id) {
   return JSON.parse(await readFile(new URL(`../models/${id}.json`, import.meta.url), 'utf8'));
@@ -17,13 +20,22 @@ function mockRenderer(t, reducedMotion = true) {
   const depthPasses = [];
   const programs = new Set();
   let sequence = 0;
-  let boundBuffer;
+  const bound = {};
+  const lengths = new Map();
   let opacity;
   let offset;
+  let kind;
   let depthWrite;
   let colorWrite = true;
   let eye;
+  const record = (count, indexed) => {
+    assert.ok(buffers.has(bound.vertex) && count > 0 && count % 3 === 0);
+    const draw = { buffer: bound.vertex, kind, indexed, opacity, offset, depthWrite, eye, count };
+    if (colorWrite) draws.push(draw);
+    else depthPasses.push(draw);
+  };
   const gl = new Proxy({
+    ARRAY_BUFFER: 'vertex', ELEMENT_ARRAY_BUFFER: 'index',
     createShader: () => Symbol('shader'),
     getShaderParameter: () => true,
     createProgram() {
@@ -41,10 +53,11 @@ function mockRenderer(t, reducedMotion = true) {
       return id;
     },
     deleteBuffer: buffer => buffers.delete(buffer),
-    bindBuffer(_, buffer) { boundBuffer = buffer; },
-    bufferData(_, data) {
-      assert.ok(data instanceof Float32Array && data.length > 0 && data.length % 6 === 0);
-      assert.ok(data.every(Number.isFinite));
+    bindBuffer(target, buffer) { bound[target] = buffer; },
+    bufferData(target, data) {
+      if (target === 'index') assert.ok(data instanceof Uint16Array && data.length > 0 && data.length % 3 === 0);
+      else assert.ok(data instanceof Float32Array && data.length > 0 && data.length % 6 === 0 && data.every(Number.isFinite));
+      lengths.set(bound[target], data.length);
     },
     clear() { draws.length = 0; depthPasses.length = 0; },
     colorMask(r, g, b, a) { colorWrite = r || g || b || a; },
@@ -55,12 +68,13 @@ function mockRenderer(t, reducedMotion = true) {
     },
     uniform1f(name, value) {
       if (name === 'uOpacity') opacity = value;
+      if (name === 'uKind') kind = value;
     },
-    drawArrays(_, __, count) {
-      assert.ok(buffers.has(boundBuffer));
-      assert.ok(count > 0 && count % 3 === 0);
-      if (!colorWrite) { depthPasses.push({ buffer: boundBuffer, depthWrite }); return; }
-      draws.push({ buffer: boundBuffer, opacity, offset, depthWrite, eye, count });
+    drawArrays: (_, __, count) => record(count, false),
+    drawElements(_, count) {
+      assert.ok(buffers.has(bound.index));
+      assert.equal(count, lengths.get(bound.index), 'the whole part is drawn');
+      record(count, true);
     },
   }, {
     get(target, key) {
@@ -126,37 +140,57 @@ function mockRenderer(t, reducedMotion = true) {
 test('T01/T05 · renderer keeps instrument and lips independent of face transparency', (t) => {
   const renderer = mockRenderer(t);
   const viewer = new Viewer(renderer.canvas);
+  viewer.setFace(face);
   viewer.setModel(compact);
   viewer.setPosition(compact.positions[0]);
   viewer.setTransparency(60);
   const middle = renderer.frame();
-  assert.equal(renderer.depthPasses.length, viewer.face.length);
-  assert.ok(renderer.depthPasses.every(pass => pass.depthWrite), 'transparent portrait resolves its visible surface first');
+  assert.deepEqual(renderer.depthPasses.map(pass => [pass.kind, pass.depthWrite]), [[FACE, true]], 'the nearest surface of the face is settled first');
   viewer.setTransparency(0);
-  const solid = renderer.frame();
+  const clear = renderer.frame();
   viewer.setTransparency(100);
   const hidden = renderer.frame();
+  assert.equal(renderer.depthPasses.length, 0);
 
-  assert.ok(hidden.length > 0 && hidden.length < solid.length);
-  assert.equal(middle.length, solid.length);
-  assert.deepEqual(hidden, solid.slice(0, hidden.length));
+  const faces = frame => frame.filter(draw => draw.kind === FACE);
+  assert.deepEqual([clear, middle, hidden].map(frame => faces(frame).map(draw => Number(draw.opacity.toFixed(3)))), [[1], [0.4], []]);
+  assert.ok([...faces(clear), ...faces(middle)].every(draw => !draw.depthWrite && draw.indexed));
+  assert.deepEqual(hidden, clear.slice(0, hidden.length), 'everything else is the same picture');
   assert.deepEqual(hidden, middle.slice(0, hidden.length));
-  assert.ok(solid.slice(hidden.length).every(draw => draw.depthWrite));
-  assert.ok(middle.slice(hidden.length).every(draw => !draw.depthWrite && draw.opacity > 0 && draw.opacity <= .4));
-  assert.deepEqual(hidden[0].offset, [0, 0, 0]);
-  assert.deepEqual(hidden.at(-1).offset, compact.positions[0].contact);
-  assert.equal(renderer.buffers.size, solid.length);
+
+  const instrument = hidden.filter(draw => !draw.kind), lips = hidden.filter(draw => draw.kind === LIPS), film = hidden.filter(draw => draw.kind === FILM);
+  assert.ok(instrument.length >= 8 && lips.length === 2 && film.length === 1);
+  assert.ok([...instrument, ...lips].every(draw => draw.depthWrite && draw.opacity === 1));
+  assert.ok(!film[0].depthWrite, 'the holes behind the see-through side stay visible');
+  assert.ok(instrument.every(draw => draw.offset.every(n => n === 0)), 'the instrument stays where it is');
+  assert.ok([...lips, ...film, ...faces(clear)].every(draw => String(draw.offset) === String(compact.positions[0].contact)));
+  // one buffer per part of the instrument; the lips share their points and have three lists of triangles; the face has one of each
+  assert.equal(renderer.buffers.size, instrument.length + (1 + 3) + (1 + 1));
 
   viewer.setPosition(compact.positions.at(-1));
   const moved = renderer.frame();
-  const { eye: movedEye, ...movedInstrument } = moved[0];
-  const { eye: initialEye, ...initialInstrument } = hidden[0];
-  assert.deepEqual(movedInstrument, initialInstrument);
-  assert.ok(movedEye.every(Number.isFinite) && initialEye.every(Number.isFinite));
-  assert.deepEqual(moved.at(-1).offset, compact.positions.at(-1).contact);
+  assert.deepEqual(moved[0], hidden[0], 'neither the instrument nor the camera moves with the chosen hole');
+  assert.ok(moved.filter(draw => draw.kind).every(draw => String(draw.offset) === String(compact.positions.at(-1).contact)));
+  viewer.setPosition(null);
+  const away = renderer.frame().filter(draw => draw.kind)[0].offset;
+  assert.ok(away[0] === 0 && away[2] > 1, 'without a chosen hole the player keeps a distance');
   viewer.dispose();
   assert.equal(renderer.buffers.size, 0);
   assert.equal(renderer.programs.size, 0);
+});
+
+test('T01 · until the face has loaded, the lips and the instrument are there on their own', (t) => {
+  const renderer = mockRenderer(t);
+  const viewer = new Viewer(renderer.canvas);
+  viewer.setModel(compact);
+  const before = renderer.frame();
+  assert.ok(before.some(draw => draw.kind === LIPS) && !before.some(draw => draw.kind === FACE));
+  viewer.setFace(face);
+  assert.ok(renderer.frame().some(draw => draw.kind === FACE));
+  viewer.setFace(null);
+  assert.ok(!renderer.frame().some(draw => draw.kind === FACE));
+  viewer.dispose();
+  assert.equal(renderer.buffers.size, 0);
 });
 
 test('T02/T08/T09 · model changes preserve view, pointers remain scoped, and graphics resources are released', (t) => {
@@ -170,6 +204,7 @@ test('T02/T08/T09 · model changes preserve view, pointers remain scoped, and gr
     onRestore: () => restored++,
   });
 
+  viewer.setFace(face);
   viewer.setModel(compact);
   viewer.setPreset('right');
   viewer.setTransparency(50);
@@ -191,18 +226,19 @@ test('T02/T08/T09 · model changes preserve view, pointers remain scoped, and gr
 
   viewer.setModel(slide);
   const newSize = renderer.frame().length;
+  const buffers = parts => parts + 2; // three parts of the lips share their points, and the face adds a second buffer
   assert.equal(viewer.transparency, 50);
   assert.equal(viewer.preset, null);
-  assert.equal(renderer.buffers.size, newSize);
+  assert.equal(renderer.buffers.size, buffers(newSize));
   assert.deepEqual(viewChanges, ['right', null]);
   assert.equal(Math.sign(renderer.draws[0].eye[0]), Math.sign(freeEye[0]));
 
   for (let i = 0; i < 30; i += 1) {
     viewer.setModel(i % 2 === 0 ? compact : slide);
     const rendered = renderer.frame();
-    assert.equal(renderer.buffers.size, rendered.length);
+    assert.equal(renderer.buffers.size, buffers(rendered.length));
   }
-  assert.equal(renderer.buffers.size, newSize);
+  assert.equal(renderer.buffers.size, buffers(newSize));
   assert.equal(renderer.programs.size, 1);
 
   const lost = new Event('webglcontextlost', { cancelable: true });

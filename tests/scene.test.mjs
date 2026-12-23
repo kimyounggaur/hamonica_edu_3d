@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CAMERA_UP, PRESETS, calculateView, cameraDirection } from '../scene.mjs';
+import { readFile } from 'node:fs/promises';
+import { CAMERA_UP, PRESETS, calculateView, cameraDirection, headDepth, viewBoxes } from '../scene.mjs';
+
+const models = await Promise.all(['compact-study', 'slide-study'].map(async id =>
+  JSON.parse(await readFile(new URL(`../models/${id}.json`, import.meta.url), 'utf8'))));
+const directions = [...Object.values(PRESETS), cameraDirection(2.55, 0.12), cameraDirection(Math.PI / 3, Math.PI / 5), cameraDirection(1, -1.4)];
 
 function nearlyEqual(actual, expected, error = 1e-7) {
   assert.equal(actual.length, expected.length);
@@ -20,62 +25,67 @@ test('T02 · player-relative preset axes and default world up are consistent', (
   nearlyEqual(cameraDirection(Math.PI / 2, 0), PRESETS.right);
 });
 
-test('T02 · fitting different viewports and instrument widths preserves preset direction and target', () => {
-  for (const direction of [...Object.values(PRESETS), cameraDirection(Math.PI / 3, Math.PI / 5)]) {
-    const reference = calculateView(direction, 1.6, 6.35);
-    for (const aspect of [0.75, 1, 1.6, 2]) {
-      for (const width of [4.5, 6.35, 7.5]) {
-        const { eye, target, up, distance } = calculateView(direction, aspect, width);
-        const offset = eye.map((value, index) => value - target[index]);
-        const norm = Math.hypot(...offset);
-        assert.ok(norm > 0 && Number.isFinite(distance));
-        nearlyEqual(offset.map((value) => value / norm), direction);
-        nearlyEqual(target, reference.target);
-        nearlyEqual(up, CAMERA_UP);
+test('T02 · the camera looks at the middle of what it shows, from the asked direction, with every corner in the picture', () => {
+  for (const model of models) for (const withHands of [false, true]) {
+    const boxes = viewBoxes(model, withHands);
+    const lo = [0, 1, 2].map(axis => Math.min(...boxes.map(box => box[0][axis])));
+    const hi = [0, 1, 2].map(axis => Math.max(...boxes.map(box => box[1][axis])));
+    for (const direction of directions) for (const aspect of [0.5, 0.75, 1, 1.6, 2.5]) {
+      const { eye, target, up, distance, fov } = calculateView(direction, aspect, boxes);
+      nearlyEqual(target, lo.map((n, axis) => (n + hi[axis]) / 2));
+      nearlyEqual(up, CAMERA_UP);
+      nearlyEqual(eye.map((n, axis) => (n - target[axis]) / distance), direction);
+
+      const right = [direction[2], 0, -direction[0]].map(n => n / Math.hypot(direction[0], direction[2]));
+      const vertical = [
+        direction[1] * right[2] - direction[2] * right[1],
+        direction[2] * right[0] - direction[0] * right[2],
+        direction[0] * right[1] - direction[1] * right[0],
+      ];
+      const dot = (a, b) => a.reduce((sum, n, axis) => sum + n * b[axis], 0);
+      const tan = Math.tan(fov / 2);
+      for (const box of boxes) for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [0, 1]) {
+        const p = [box[x][0], box[y][1], box[z][2]].map((n, axis) => n - target[axis]);
+        const along = distance - dot(p, direction);
+        assert.ok(along > 0.1, 'in front of the camera');
+        assert.ok(Math.abs(dot(p, right)) <= tan * aspect * along + 1e-9, `${model.id}: a corner is cut off sideways`);
+        assert.ok(Math.abs(dot(p, vertical)) <= tan * along + 1e-9, `${model.id}: a corner is cut off vertically`);
       }
     }
   }
 });
 
-test('H11 · extra bounds (the hands) widen the fit, keep the direction, and can re-center the camera', () => {
-  // Scene-space box around both hands, roughly what the viewer passes for the diatonic model.
-  const hands = [[-6.2, -5.9, -7.5], [6.5, 4.2, 3.7]];
-  for (const direction of [...Object.values(PRESETS), cameraDirection(2.55, 0.2)]) {
-    for (const aspect of [0.5, 1, 2.5]) {
-      const bare = calculateView(direction, aspect, 6.35, [0.4, 0, 0.1]);
-      assert.deepEqual(calculateView(direction, aspect, 6.35, [0.4, 0, 0.1], []), bare, 'no extras, no change');
-      assert.equal(calculateView(direction, aspect, 6.35, [0.4, 0, 0.1], [[[-0.1, 0.5, 0], [0.1, 0.6, 0.1]]]).distance,
-        bare.distance, 'a box already inside the fit changes nothing');
-
-      const wide = calculateView(direction, aspect, 6.35, [0.4, 0, 0.1], [hands]);
-      assert.ok(wide.distance > bare.distance, 'the hands need more room');
-      nearlyEqual(wide.target, bare.target);
-      const offset = wide.eye.map((value, index) => value - wide.target[index]);
-      nearlyEqual(offset.map(value => value / wide.distance), direction);
-
-      // Every corner of the hand box lies inside the frustum that the returned view describes.
-      const forward = direction.map(value => value / Math.hypot(...direction));
-      const right = [forward[2], 0, -forward[0]].map(value => value / (Math.hypot(forward[0], forward[2]) || 1));
-      const vertical = [
-        forward[1] * right[2] - forward[2] * right[1],
-        forward[2] * right[0] - forward[0] * right[2],
-        forward[0] * right[1] - forward[1] * right[0],
-      ];
-      const tan = Math.tan(wide.fov / 2);
-      for (const x of [hands[0][0], hands[1][0]]) for (const y of [hands[0][1], hands[1][1]]) for (const z of [hands[0][2], hands[1][2]]) {
-        const p = [x - wide.target[0], y - wide.target[1], z - wide.target[2]];
-        const along = wide.distance - (p[0] * forward[0] + p[1] * forward[1] + p[2] * forward[2]);
-        const sideways = Math.abs(p[0] * right[0] + p[1] * right[1] + p[2] * right[2]);
-        const upwards = Math.abs(p[0] * vertical[0] + p[1] * vertical[1] + p[2] * vertical[2]);
-        assert.ok(along > 0, 'in front of the camera');
-        assert.ok(sideways <= tan * Math.max(0.2, aspect) * along + 1e-9, `corner ${x},${y},${z} is cut off sideways`);
-        assert.ok(upwards <= tan * along + 1e-9, `corner ${x},${y},${z} is cut off vertically`);
-      }
+test('T02 · the framing belongs to the instrument: no hole moves the camera, and the outer holes still fit', () => {
+  for (const model of models) {
+    const near = viewBoxes(model);
+    const mouth = near.at(-1);
+    for (const { contact } of model.positions) {
+      assert.ok(mouth[0][0] <= contact[0] - 1.45 && mouth[1][0] >= contact[0] + 1.45, `${model.id}: the lips at ${contact[0]} run off the picture`);
     }
+    // the same boxes whatever is chosen: viewBoxes does not take a position at all
+    assert.equal(viewBoxes.length, 1);
+    assert.deepEqual(viewBoxes({ ...model, defaultPositionId: null }), near);
   }
+});
 
-  const direction = PRESETS.front;
-  const centered = calculateView(direction, 1.6, 6.35, [0, 0, 0], [hands], [1, 2, 3]);
-  assert.deepEqual(centered.target, [1, 2, 3]);
-  nearlyEqual(centered.eye, centered.target.map((value, index) => value + direction[index] * centered.distance));
+test('H11 · showing the hands takes the camera further back, hiding them brings it close to the mouth', () => {
+  const [diatonic] = models;
+  for (const direction of directions) for (const aspect of [0.5, 1, 2.5]) {
+    const near = calculateView(direction, aspect, viewBoxes(diatonic));
+    const wide = calculateView(direction, aspect, viewBoxes(diatonic, true));
+    assert.ok(wide.distance > near.distance * 1.15, `${near.distance} → ${wide.distance}`);
+  }
+});
+
+test('T05 · close up from behind, only the front of the face is drawn; from every other side the whole head', () => {
+  const WHOLE = 13.5 + 3; // no part of the head is further back than 13.5 (tests/anatomy.test.mjs), and the last 3 fade
+  assert.ok(headDepth(PRESETS.back, 1) < 4, 'the back of the head gives way to the mouth');
+  assert.ok(headDepth(PRESETS.back, 1) > 3, 'the face around the mouth stays');
+  assert.ok(headDepth(PRESETS.back, 0) > WHOLE, 'with the hands in view the head is whole');
+  for (const direction of [PRESETS.front, PRESETS.left, PRESETS.right, cameraDirection(2.55, 0.12), cameraDirection(-1.15, 0.19), cameraDirection(0, 1.4)]) {
+    assert.ok(headDepth(direction, 1) > WHOLE, `${direction}`);
+  }
+  // Turning toward the back opens the head step by step, never the other way round.
+  const depths = Array.from({ length: 60 }, (_, i) => headDepth(cameraDirection(Math.PI / 2 * (1 - i / 59), 0), 1));
+  depths.slice(1).forEach((depth, i) => assert.ok(depth <= depths[i] + 1e-9 && depths[i] - depth < 1.6));
 });

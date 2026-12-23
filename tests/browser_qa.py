@@ -15,7 +15,7 @@ import shutil
 import sys
 import traceback
 
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageStat
 from playwright.async_api import async_playwright, expect
 
 
@@ -33,6 +33,8 @@ MODELS = {"diatonic": "compact-study", "chromatic": "slide-study"}
 
 async def wait_ready(page, category="diatonic"):
     await expect(page.locator("#app")).to_have_attribute("data-load", "ready")
+    # The face outline is a file of its own and appears after the first paint.
+    await expect(page.locator("#app")).to_have_attribute("data-face", re.compile("ready|error"))
     await expect(page.locator("#app")).to_have_attribute("data-model", MODELS[category])
     await expect(page.locator(f'[data-category="{category}"]')).to_have_attribute(
         "aria-pressed", "true"
@@ -130,6 +132,16 @@ def visual_difference(first, second):
         return changed / (difference.width * difference.height)
 
 
+def region_change(first, second, box):
+    """Largest and mean colour difference inside a part of the stage, given as fractions (left, top, right, bottom)."""
+    with Image.open(first) as first_image, Image.open(second) as second_image:
+        width, height = first_image.size
+        crop = tuple(round(part * side) for part, side in zip(box, (width, height, width, height)))
+        difference = ImageChops.difference(*(image.convert("RGB").crop(crop) for image in (first_image, second_image)))
+        extremes = [high for _, high in difference.getextrema()]
+        return max(extremes), sum(ImageStat.Stat(difference).mean) / 3
+
+
 async def matrix(page, device):
     await show(page)
     await wait_hands(page)
@@ -143,6 +155,7 @@ async def matrix(page, device):
             await set_view(page, direction)
             for value in (0, 50, 100):
                 await set_transparency(page, value)
+                await page.keyboard.press("Escape")  # the open menu would cover part of the stage
                 await page.wait_for_timeout(80)
                 target = OUTPUT / f"matrix-{device}-{category}-{direction}-{value:03}.png"
                 await page.locator("#stage").screenshot(path=target)
@@ -263,6 +276,88 @@ async def hands(page):
     await expect(page.locator('button[data-hand="wah"]')).to_have_attribute("aria-pressed", "true")
     await expect(page.locator("#hand-speed")).to_be_enabled()
     return "손 숨김/잡기/컵 열기/직접 조절/와와 전환과 슬라이더, 화면 변화, 크로매틱 비활성, 시점·투명도 공존"
+
+
+async def assets(page, device):
+    """Each device loads one hand model, the face outline and the skin pictures, once."""
+    paths = []
+    page.on("request", lambda request: paths.append(request.url.partition("/assets/")[2]))
+    await show(page)
+    await wait_hands(page)
+    used, other = ("hands-light.txt", "hands-pc.txt") if device == "mobile" else ("hands-pc.txt", "hands-light.txt")
+    expected = {f"hands/{used}", "hands/skin-color.jpg", "hands/skin-normal.jpg", "hands/skin-orm.jpg", "head/head.txt"}
+    loaded = sorted(path for path in paths if path)
+    assert loaded == sorted(expected), loaded
+    await expect(page.locator("#head-note")).to_be_hidden()
+    return f"{device}: {used}와 얼굴·피부 파일을 한 번씩 요청, {other}는 요청하지 않음"
+
+
+async def missing_assets(page, context):
+    """Without the face or the hands the rest of the scene stays usable and the page says what is missing."""
+    await page.route("**/assets/head/head.txt", lambda route: route.abort())
+    await show(page)
+    await wait_hands(page)
+    await expect(page.locator("#app")).to_have_attribute("data-face", "error")
+    await expect(page.locator("#head-note")).to_be_visible()
+    for slider in ("#transparency", "#head-transparency"):
+        assert await page.locator(slider).is_disabled(), f"{slider} has nothing to change"
+    await set_view(page, "back")
+    held = await stage_shot(page, "missing-face-hold")
+    await set_hand(page, "hidden")
+    await page.wait_for_timeout(150)
+    bare = await stage_shot(page, "missing-face-hidden")
+    assert visual_difference(held, bare) > .04, "the hands still work without the face"
+
+    other = await context.new_page()
+    errors = []
+    other.on("pageerror", lambda error: errors.append(str(error)))
+    await other.route("**/assets/hands/*", lambda route: route.abort())
+    await show(other)
+    await expect(other.locator("#hand-note")).to_contain_text("불러오지 못했습니다")
+    for mode in ("hidden", "hold", "open", "wah"):
+        await expect(other.locator(f'button[data-hand="{mode}"]')).to_be_disabled()
+    await expect(other.locator("#app")).to_have_attribute("data-face", "ready")
+    await set_view(other, "back")
+    await other.wait_for_timeout(150)
+    outline = await stage_shot(other, "missing-hands")
+    await set_transparency(other, 100)
+    await other.wait_for_timeout(150)
+    lips = await stage_shot(other, "missing-hands-100")
+    # The camera is as close as with the hands hidden, so the picture matches the one of the other page without its face.
+    assert region_change(bare, lips, (.2, .3, .8, .7))[0] <= 2, "the same instrument and lips in both pages"
+    assert region_change(outline, lips, (.3, .0, .7, .35))[0] > 12, "the face outline is there"
+    assert not errors, errors
+    await other.close()
+    return "얼굴 파일이 없으면 안내와 함께 슬라이더만 꺼지고, 손 파일이 없으면 가까운 구도로 얼굴·입술·하모니카를 계속 봄"
+
+
+async def seven_holes(page, device):
+    """Choosing a hole moves the player along the instrument; the instrument itself stays where it is on screen."""
+    await show(page)
+    await wait_hands(page)
+    await set_hand(page, "hidden")
+    await set_view(page, "back")
+    options = await page.locator("#position option").evaluate_all("list => list.map(o => o.value).filter(Boolean)")
+    assert len(options) == 7
+    shots = {}
+    for value in options:
+        await page.locator("#position").evaluate(
+            "(el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }", value)
+        for transparency in (0, 100):
+            await set_range(page, "#head-transparency", transparency)
+            await page.wait_for_timeout(120)
+            shots[value, transparency] = await stage_shot(page, f"hole-{device}-{value}-{transparency:03}")
+    first, last = options[0], options[-1]
+    left, right = (.24, .42, .45, .58), (.55, .42, .76, .58)
+    for near, far in zip(options, options[1:]):
+        assert region_change(shots[near, 100], shots[far, 100], (.2, .3, .8, .7))[0] > 40, f"{near} and {far} look alike"
+    assert region_change(shots[first, 100], shots[options[1], 100], right)[0] <= 2, "the instrument moved on screen"
+    assert region_change(shots[last, 100], shots[options[-2], 100], left)[0] <= 2, "the instrument moved on screen"
+    # From behind the player the eye is inside the head; its walls must not cover the holes far from the mouth.
+    for value, side in ((first, right), (last, left)):
+        largest, mean = region_change(shots[value, 0], shots[value, 100], side)
+        assert mean < 4, f"{value}: the face covers the other holes (mean change {mean:.1f}, largest {largest})"
+    return f"{device}: 구멍 7개를 고를 때마다 입술이 옮겨 가고 하모니카는 제자리, 후면에서 얼굴이 먼 구멍을 가리지 않음"
 
 
 async def race_and_recovery(page):
@@ -709,6 +804,11 @@ async def main():
             ("V01-Mobile", mobile, lambda page, _: matrix(page, "mobile")),
             ("V02", desktop_motion, lambda page, _: continuity(page)),
             ("H13-Hands", desktop_motion, lambda page, _: hands(page)),
+            ("H15-Assets-Desktop", desktop, lambda page, _: assets(page, "desktop")),
+            ("H15-Assets-Mobile", mobile, lambda page, _: assets(page, "mobile")),
+            ("H15-Missing", desktop, missing_assets),
+            ("H16-Holes-Desktop", desktop, lambda page, _: seven_holes(page, "desktop")),
+            ("H16-Holes-Mobile", mobile, lambda page, _: seven_holes(page, "mobile")),
             ("V03/V06-Model", desktop, lambda page, _: race_and_recovery(page)),
             ("T09/V04", mobile, mobile_inputs),
             ("T10/V05", desktop, lambda page, _: keyboard_and_semantics(page)),

@@ -1,4 +1,5 @@
 import {BREATHS, CATEGORIES, HAND_MODES, createStudy, getHandView, getLearningResult, getPosition, supportsHands, validateModel} from './domain.mjs'
+import {loadFace} from './anatomy.mjs'
 import {loadHandAsset} from './hands.mjs'
 import {Viewer} from './scene.mjs'
 
@@ -39,11 +40,11 @@ let scenePosition
 let sceneTransparency
 let lastState = null
 let handAsset = null
+let face = null
 let handStatus = 'loading'
 const lifecycle = new AbortController()
 let viewerKeys = new AbortController()
 
-const offlineHands = node('offline-hands')
 const offlineSource = node('offline-models')
 const offlineModels = offlineSource ? JSON.parse(offlineSource.textContent) : null
 const study = createStudy({
@@ -77,7 +78,8 @@ function renderScene(state, position) {
     viewer.setTransparency(state.transparency)
     sceneTransparency = state.transparency
   }
-  viewer.setHands(getHandView(state))
+  const hands = getHandView(state)
+  viewer.setHands({...hands, visible: hands.visible && handStatus !== 'error'})
 }
 
 function updateStageStatus(state) {
@@ -126,10 +128,13 @@ function openViewer(retry = false) {
       onRestore: () => setViewerAvailability(),
       onHandsStatus: status => {
         handStatus = status
-        renderHands(study.getState())
+        const state = study.getState()
+        renderHands(state)
+        renderScene(state, getPosition(state))
       }
     })
     if (handAsset) viewer.setHandAsset(handAsset)
+    if (face) viewer.setFace(face)
     setViewerAvailability()
     const state = study.getState()
     renderScene(state, getPosition(state))
@@ -216,7 +221,7 @@ function render(state) {
     `${position.label} · 입술 접촉` : '살펴볼 위치를 선택하세요.')
   const instruction = BREATHS[breath]
   setText(breathExplanation, ready && position && instruction ? instruction.description :
-    '입술 윤곽과 취구가 만나는 곳을 관찰해 보세요.')
+    '입술과 취구가 만나는 곳을 관찰해 보세요.')
   setText(resultLabel, resultNames[result.kind])
   let resultText = result.kind === 'pitches'
     ? result.pitches.map(pitch => `${pitch.noteName}${pitch.accidental ?? ''}${pitch.octave}`).join(' · ')
@@ -319,10 +324,26 @@ listen(window, 'pagehide', event => {
 render(study.getState())
 openViewer()
 study.selectCategory('diatonic')
-loadHandAsset({base64: offlineHands?.textContent}).then(asset => {
+
+// 얼굴 윤곽과 손은 첫 화면이 나온 뒤에 불러온다. 단일 HTML에는 두 파일이 페이지 안에 들어 있다.
+const offlineAssets = node('offline-assets')
+const files = offlineAssets ? JSON.parse(offlineAssets.textContent) : null
+loadFace({files, signal: lifecycle.signal}).then(loaded => {
+  face = loaded
+  viewer?.setFace(face)
+  app.dataset.face = 'ready'
+}, () => {
+  if (lifecycle.signal.aborted) return
+  app.dataset.face = 'error'
+  node('head-note').hidden = false
+  slider.disabled = true
+  headSlider.disabled = true
+})
+loadHandAsset({small: window.matchMedia('(max-width: 760px)').matches, files, signal: lifecycle.signal}).then(asset => {
   handAsset = asset
   viewer?.setHandAsset(asset)
 }, () => {
+  if (lifecycle.signal.aborted) return
   handStatus = 'error'
-  renderHands(study.getState())
+  render(study.getState())
 })

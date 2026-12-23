@@ -1,408 +1,250 @@
-// Hand rig: parses the skinned two-hand GLB, evaluates its clips, and drives the cup motion.
-// Pure maths (no DOM / WebGL), so it is unit-testable in Node. Rendering lives in hands-gl.mjs.
+// The two hands on the harmonica. The grip was solved beforehand with one common hand (26 bones), and every vertex is
+// stored where it ends up: the left hand once, the right hand at nine even steps of the cup opening. Nothing here
+// touches the DOM or WebGL, so it runs in Node. Drawing lives in hands-gl.mjs.
 //
-// Asset contract (harmonica_hands_3d): metres, +Y up, +Z toward the player, +X the player's right,
-// mouthpiece face at z = 0, a 102 × 20 × 27 mm harmonica body at z in [-0.027, 0].
-import { check, parseGlb, readAccessor, readImage } from './glb.mjs';
+// Units in the files: millimetres, +X the player's right, +Y up, +Z toward the player, mouthpiece face at z = 0,
+// a 102 × 20 × 27 mm harmonica body at z in [-27, 0].
+import { gunzip, readAsset, unpack } from './packed.mjs';
 
-/** Scene units are ~16.06 mm (the app's 6.35-unit harmonica == the asset's 102 mm one). */
-export const HAND_ASSET_WIDTH = 0.102;
-export const MAX_JOINTS = 26;
-export const CLIP = Object.freeze({ closed: 'Hold_CupClosed', open: 'Hold_CupOpen', wah: 'Wah_Loop' });
+/** Metres. Scene units are ~16.06 mm: the app's 6.35-unit harmonica is this 102 mm one. */
+export const HARMONICA_WIDTH = 0.102;
 export const HAND_MOTIONS = Object.freeze(['hold', 'open', 'wah', 'manual']);
 export const WAH_HZ = 1;
 export const SPEED_RANGE = Object.freeze([0.5, 2]);
+/** The cloth cuff over each forearm: points around, rings along the arm, and where it runs (mm from the wrist, toward the elbow). */
+export const SLEEVE = Object.freeze({ segments: 40, rings: 18, from: 34, length: 225 });
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+const check = (condition, field) => {
+  if (!condition) throw new TypeError(`손 모델 데이터 오류: ${field}`);
+};
 
-/** @param {number} unitsPerMetre */
-export const handScale = geometryWidth => geometryWidth / HAND_ASSET_WIDTH;
+/** Scene units per metre. */
+export const handScale = geometryWidth => geometryWidth / HARMONICA_WIDTH;
 
 /**
- * Fetch (or decode from base64) and parse the hand asset. The single-file build embeds the asset
- * as base64, because a file:// page cannot fetch; the dev server serves ./assets/ instead.
- * @param {{base64?: string, url?: URL|string, signal?: AbortSignal}} [source]
+ * Metres: the space both hands take up over the whole range of the cup. It is known before the hands have loaded, so the
+ * camera can take its place at once (tests/hands.test.mjs holds it against the real points). The forearms are left out:
+ * they run off-screen, and counting them would push the camera away from the hands and the instrument.
  */
-export async function loadHandAsset({ base64, url, signal } = {}) {
-  let bytes;
-  if (base64) {
-    const text = atob(base64.replace(/\s+/g, ''));
-    bytes = new Uint8Array(text.length);
-    for (let i = 0; i < text.length; i += 1) bytes[i] = text.charCodeAt(i);
-  } else {
-    const response = await fetch(url ?? new URL('./assets/harmonica-hands-light.glb', import.meta.url), { signal });
-    if (!response.ok) throw new Error('손 모델 파일을 불러올 수 없습니다.');
-    bytes = new Uint8Array(await response.arrayBuffer());
-  }
-  return parseHandAsset(bytes);
-}
+export const HAND_BOX = Object.freeze([[-0.1335, -0.0835, -0.1230], [0.0991, 0.0608, -0.0074]].map(Object.freeze));
+/** Points more than 6 mm behind the wrist belong to the forearm. arm: wrist point and direction toward the elbow. */
+export const isForearm = (points, v, [wx, wy, wz, dx, dy, dz]) =>
+  (points[v] - wx) * dx + (points[v + 1] - wy) * dy + (points[v + 2] - wz) * dz > 6;
 
 // ---------------------------------------------------------------------------------------------
-// GLB → asset
+// Loading: everything that does not change while the hands move is worked out once, here
 // ---------------------------------------------------------------------------------------------
 
-/**
- * @typedef {object} HandMesh
- * @property {string} name  @property {'L'|'R'} side  @property {number} skin
- * @property {Float32Array} positions @property {Float32Array} normals @property {Float32Array} tangents
- * @property {Float32Array} uvs @property {Uint8Array|Uint16Array} joints @property {Float32Array} weights
- * @property {Uint16Array} indices @property {number} count vertex count
- */
-
-/**
- * Parse the hand GLB into plain arrays.
- * @param {ArrayBuffer | ArrayBufferView} source
- */
-export function parseHandAsset(source) {
-  const gltf = parseGlb(source);
-  const { json } = gltf;
-  check(Array.isArray(json.nodes) && Array.isArray(json.skins) && Array.isArray(json.meshes), '장면 구성');
-
-  const nodes = json.nodes.map((node, index) => {
-    check(!node.matrix, `노드 ${index} 행렬 변환`);
-    return {
-      index, name: node.name ?? `node-${index}`, parent: -1, children: node.children ?? [],
-      translation: node.translation ?? [0, 0, 0], rotation: node.rotation ?? [0, 0, 0, 1],
-      scale: node.scale ?? [1, 1, 1], mesh: node.mesh, skin: node.skin,
-    };
-  });
-  for (const node of nodes) {
-    for (const child of node.children) {
-      check(nodes[child] && nodes[child].parent < 0, `노드 ${child} 부모`);
-      nodes[child].parent = node.index;
-    }
-  }
-  const order = [];
-  const visit = index => { order.push(index); nodes[index].children.forEach(visit); };
-  nodes.filter(node => node.parent < 0).forEach(node => visit(node.index));
-  check(order.length === nodes.length, '노드 순환');
-
-  const skins = json.skins.map((skin, index) => {
-    const inverseBind = readAccessor(gltf, skin.inverseBindMatrices);
-    check(skin.joints.length > 0 && skin.joints.length <= MAX_JOINTS &&
-      inverseBind.width === 16 && inverseBind.count === skin.joints.length, `스킨 ${index}`);
-    check(skin.joints.every(joint => nodes[joint]), `스킨 ${index} 관절`);
-    return { name: skin.name ?? `skin-${index}`, joints: [...skin.joints], inverseBind: inverseBind.array };
-  });
-
-  const meshes = [];
-  let materialIndex;
-  for (const node of nodes) {
-    if (node.mesh === undefined) continue;
-    check(node.skin !== undefined && skins[node.skin], `메시 ${node.name} 스킨`);
-    check(node.translation.every(v => v === 0) && node.rotation.slice(0, 3).every(v => v === 0) &&
-      node.rotation[3] === 1 && node.scale.every(v => v === 1), `메시 ${node.name} 변환`);
-    const primitives = json.meshes[node.mesh]?.primitives;
-    check(primitives?.length === 1 && (primitives[0].mode ?? 4) === 4, `메시 ${node.name} 프리미티브`);
-    const primitive = primitives[0];
-    const attribute = (name, width, optional = false) => {
-      const index = primitive.attributes[name];
-      check(optional || index !== undefined, `${node.name} ${name}`);
-      if (index === undefined) return null;
-      const data = readAccessor(gltf, index);
-      check(data.width === width, `${node.name} ${name} 차원`);
-      return data;
-    };
-    const position = attribute('POSITION', 3);
-    const count = position.count;
-    const normal = attribute('NORMAL', 3);
-    const uv = attribute('TEXCOORD_0', 2);
-    const tangent = attribute('TANGENT', 4);
-    const joints = attribute('JOINTS_0', 4);
-    const weights = attribute('WEIGHTS_0', 4);
-    const indices = readAccessor(gltf, primitive.indices);
-    check([normal, uv, tangent, joints, weights].every(data => data.count === count), `${node.name} 정점 수`);
-    check(indices.array instanceof Uint16Array && indices.array.length % 3 === 0, `${node.name} 인덱스`);
-    check(indices.array.every(i => i < count), `${node.name} 인덱스 범위`);
-    check(joints.array.every(j => j < skins[node.skin].joints.length), `${node.name} 관절 번호`);
-    materialIndex ??= primitive.material;
-    check(primitive.material === materialIndex, '메시가 같은 재질을 쓰지 않음');
-    const side = /_([LR])$/.exec(node.name)?.[1];
-    check(side, `메시 ${node.name} 좌우`);
-    meshes.push({
-      name: node.name, side, skin: node.skin, count,
-      positions: position.array, normals: normal.array, uvs: uv.array, tangents: tangent.array,
-      joints: joints.array, weights: weights.array, indices: indices.array,
+/** Lets the page draw and answer in between, when the last pause was a while ago. */
+function pacer(budget = 12) {
+  let last = performance.now();
+  return async () => {
+    if (performance.now() - last < budget) return;
+    await new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => { port1.close(); resolve(); };
+      port2.postMessage(0);
     });
-  }
-  check(meshes.length > 0, '손 메시');
-
-  const material = json.materials?.[materialIndex];
-  const textureSource = ref => json.textures?.[ref?.index]?.source;
-  const sources = {
-    base: textureSource(material?.pbrMetallicRoughness?.baseColorTexture),
-    normal: textureSource(material?.normalTexture),
-    orm: textureSource(material?.pbrMetallicRoughness?.metallicRoughnessTexture),
+    last = performance.now();
   };
-  check(Object.values(sources).every(Number.isInteger), '재질 텍스처');
-  const images = Object.fromEntries(Object.entries(sources).map(([key, index]) => [key, readImage(gltf, index)]));
+}
 
-  const clips = new Map();
-  for (const animation of json.animations ?? []) {
-    const tracks = [];
-    for (const channel of animation.channels) {
-      const { node, path } = channel.target;
-      if (!['translation', 'rotation', 'scale'].includes(path)) continue;
-      check(nodes[node], `애니메이션 노드 ${node}`);
-      const sampler = animation.samplers[channel.sampler];
-      const interpolation = sampler.interpolation ?? 'LINEAR';
-      check(interpolation === 'LINEAR' || interpolation === 'STEP', `보간 ${interpolation}`);
-      const times = readAccessor(gltf, sampler.input).array;
-      const values = readAccessor(gltf, sampler.output);
-      check(times.length > 0 && values.count === times.length && values.width === (path === 'rotation' ? 4 : 3), `${animation.name} 트랙`);
-      tracks.push({ node, path, times, values: values.array, step: interpolation === 'STEP' });
+/**
+ * Phones get the hands with fewer triangles. The single-file build carries one of the two, and uses it everywhere.
+ * @param {{small?: boolean, files?: Record<string, string>|null, signal?: AbortSignal}} [options]
+ */
+export async function loadHandAsset({ small = false, files, signal } = {}) {
+  const wanted = `hands/hands-${small ? 'light' : 'pc'}.txt`;
+  const path = files && !Object.hasOwn(files, wanted) ? 'hands/hands-pc.txt' : wanted;
+  const [packed, base, normal, orm] = await Promise.all(
+    [path, 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg'].map(name => readAsset(name, { files, signal })));
+  const image = bytes => ({ mime: 'image/jpeg', bytes });
+  return prepareHands(unpack(await gunzip(packed)), { base: image(base), normal: image(normal), orm: image(orm) });
+}
+
+/** Normals, sleeves and soft shade for every stored step. */
+export async function prepareHands({ head, buffers }, images) {
+  const { verts, welded, keys } = head;
+  check(head.kind === 'new' && verts > 0 && keys >= 2, '구성');
+  const { tri, map, uv, ao0, left } = buffers;
+  check(tri?.length === head.tris * 3 && tri.every(i => i < verts), '삼각형');
+  check(map?.length === verts && map.every(i => i < welded), '이음새');
+  check(uv?.length === verts * 2 && ao0?.length === verts, '피부 좌표');
+  const steps = Array.from({ length: keys }, (_, k) => buffers['right' + k]);
+  check([left, ...steps].every(points => points?.length === verts * 3), '자세');
+  const { spheres, arm } = head;
+  check(spheres?.right?.length === keys && spheres.left?.length > 0 && arm?.right?.length === keys && arm.left?.length === 6, '그늘과 팔');
+
+  const pause = pacer();
+  const uvs = Float32Array.from(uv, x => x / 65535);
+  const last = (list, k) => list[Math.min(k, list.length - 1)];
+  const hands = [];
+  for (const side of ['left', 'right']) {
+    const isLeft = side === 'left';
+    const indices = tri.slice();
+    // the common hand is a right hand; the left one is its mirror image, so its triangles turn the other way
+    if (isLeft) for (let t = 0; t < indices.length; t += 3) [indices[t + 1], indices[t + 2]] = [indices[t + 2], indices[t + 1]];
+    const own = isLeft ? [spheres.left] : spheres.right;
+    const other = isLeft ? spheres.right : [spheres.left];
+    const arms = isLeft ? [arm.left] : arm.right;
+    const poses = [];
+    for (const [k, positions] of (isLeft ? [left] : steps).entries()) {
+      poses.push({ positions, ...normalsAndTangents(positions, indices, uvs, map, welded), sleeve: sleeve(positions, last(arms, k)) });
+      await pause();
     }
-    const duration = tracks.reduce((end, track) => Math.max(end, track.times[track.times.length - 1]), 0);
-    clips.set(animation.name, { name: animation.name, duration, tracks });
-  }
-  return { nodes, order, skins, meshes, images, clips };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Rig evaluation
-// ---------------------------------------------------------------------------------------------
-
-class Pose {
-  constructor(count) {
-    this.translation = new Float32Array(count * 3);
-    this.rotation = new Float32Array(count * 4);
-    this.scale = new Float32Array(count * 3);
-  }
-
-  copy(other) {
-    this.translation.set(other.translation);
-    this.rotation.set(other.rotation);
-    this.scale.set(other.scale);
-  }
-}
-
-function slerp(out, o, a, ao, b, bo, t) {
-  let [bx, by, bz, bw] = [b[bo], b[bo + 1], b[bo + 2], b[bo + 3]];
-  const [ax, ay, az, aw] = [a[ao], a[ao + 1], a[ao + 2], a[ao + 3]];
-  let cos = ax * bx + ay * by + az * bz + aw * bw;
-  if (cos < 0) { cos = -cos; bx = -bx; by = -by; bz = -bz; bw = -bw; }
-  let k0 = 1 - t;
-  let k1 = t;
-  if (1 - cos > 1e-6) {
-    const angle = Math.acos(cos);
-    const sin = Math.sin(angle);
-    k0 = Math.sin((1 - t) * angle) / sin;
-    k1 = Math.sin(t * angle) / sin;
-  }
-  const x = k0 * ax + k1 * bx;
-  const y = k0 * ay + k1 * by;
-  const z = k0 * az + k1 * bz;
-  const w = k0 * aw + k1 * bw;
-  const norm = Math.hypot(x, y, z, w) || 1;
-  out[o] = x / norm; out[o + 1] = y / norm; out[o + 2] = z / norm; out[o + 3] = w / norm;
-}
-
-function lerp3(out, o, a, ao, b, bo, t) {
-  for (let i = 0; i < 3; i += 1) out[o + i] = a[ao + i] + (b[bo + i] - a[ao + i]) * t;
-}
-
-function compose(out, o, t, ti, q, qi, s, si) {
-  const [x, y, z, w] = [q[qi], q[qi + 1], q[qi + 2], q[qi + 3]];
-  const [x2, y2, z2] = [x + x, y + y, z + z];
-  const [xx, xy, xz, yy, yz, zz] = [x * x2, x * y2, x * z2, y * y2, y * z2, z * z2];
-  const [wx, wy, wz] = [w * x2, w * y2, w * z2];
-  const [sx, sy, sz] = [s[si], s[si + 1], s[si + 2]];
-  out[o] = (1 - (yy + zz)) * sx; out[o + 1] = (xy + wz) * sx; out[o + 2] = (xz - wy) * sx; out[o + 3] = 0;
-  out[o + 4] = (xy - wz) * sy; out[o + 5] = (1 - (xx + zz)) * sy; out[o + 6] = (yz + wx) * sy; out[o + 7] = 0;
-  out[o + 8] = (xz + wy) * sz; out[o + 9] = (yz - wx) * sz; out[o + 10] = (1 - (xx + yy)) * sz; out[o + 11] = 0;
-  out[o + 12] = t[ti]; out[o + 13] = t[ti + 1]; out[o + 14] = t[ti + 2]; out[o + 15] = 1;
-}
-
-/** out = a * b for column-major 4x4 matrices stored at offsets. */
-function multiply(out, o, a, ao, b, bo) {
-  for (let col = 0; col < 4; col += 1) {
-    const [b0, b1, b2, b3] = [b[bo + col * 4], b[bo + col * 4 + 1], b[bo + col * 4 + 2], b[bo + col * 4 + 3]];
-    for (let row = 0; row < 4; row += 1) {
-      out[o + col * 4 + row] = a[ao + row] * b0 + a[ao + 4 + row] * b1 + a[ao + 8 + row] * b2 + a[ao + 12 + row] * b3;
+    // The shade follows the opening for both hands: the still left hand brightens as the right one moves away.
+    const shade = [];
+    for (let k = 0; k < keys; k += 1) {
+      const pose = last(poses, k);
+      shade.push(occlusion(pose.positions, pose.normals, ao0, [...last(own, k), ...last(other, k)]));
+      await pause();
     }
+    hands.push({ side, indices, uvs, arms, poses, shade });
   }
+  return { hands, images, steps: keys };
 }
 
-export class HandRig {
-  /** @param {ReturnType<typeof parseHandAsset>} asset */
-  constructor(asset) {
-    this.asset = asset;
-    const count = asset.nodes.length;
-    this.rest = new Pose(count);
-    asset.nodes.forEach((node, i) => {
-      this.rest.translation.set(node.translation, i * 3);
-      this.rest.rotation.set(node.rotation, i * 4);
-      this.rest.scale.set(node.scale, i * 3);
-    });
-    this.pose = new Pose(count);
-    this.pose.copy(this.rest);
-    this.scratch = [new Pose(count), new Pose(count)];
-    this.world = new Float32Array(count * 16);
-    this.tmp = new Float32Array(16);
-    this.joint = new Float32Array(16);
-    this.hasWah = asset.clips.has(CLIP.wah);
-    this.hasStatic = asset.clips.has(CLIP.closed) && asset.clips.has(CLIP.open);
-    check(this.hasWah || this.hasStatic, '컵 동작 클립');
-    this.setOpenness(0);
+function normalsAndTangents(P, tri, uv, map, welded) {
+  const count = P.length / 3;
+  const sum = new Float32Array(welded * 3);
+  const tan = new Float32Array(count * 3);
+  const bit = new Float32Array(count * 3);
+  for (let t = 0; t < tri.length; t += 3) {
+    const a = tri[t], b = tri[t + 1], c = tri[t + 2];
+    const x1 = P[3 * b] - P[3 * a], y1 = P[3 * b + 1] - P[3 * a + 1], z1 = P[3 * b + 2] - P[3 * a + 2];
+    const x2 = P[3 * c] - P[3 * a], y2 = P[3 * c + 1] - P[3 * a + 1], z2 = P[3 * c + 2] - P[3 * a + 2];
+    const fx = y1 * z2 - z1 * y2, fy = z1 * x2 - x1 * z2, fz = x1 * y2 - y1 * x2;
+    let o = 3 * map[a]; sum[o] += fx; sum[o + 1] += fy; sum[o + 2] += fz;
+    o = 3 * map[b]; sum[o] += fx; sum[o + 1] += fy; sum[o + 2] += fz;
+    o = 3 * map[c]; sum[o] += fx; sum[o + 1] += fy; sum[o + 2] += fz;
+    const du1 = uv[2 * b] - uv[2 * a], dv1 = uv[2 * b + 1] - uv[2 * a + 1];
+    const du2 = uv[2 * c] - uv[2 * a], dv2 = uv[2 * c + 1] - uv[2 * a + 1];
+    const det = du1 * dv2 - du2 * dv1;
+    if (Math.abs(det) < 1e-12) continue;
+    const s = det > 0 ? 1 : -1; // only the direction matters; each triangle weighs by its own size
+    const ux = (x1 * dv2 - x2 * dv1) * s, uy = (y1 * dv2 - y2 * dv1) * s, uz = (z1 * dv2 - z2 * dv1) * s;
+    const vx = (x2 * du1 - x1 * du2) * s, vy = (y2 * du1 - y1 * du2) * s, vz = (z2 * du1 - z1 * du2) * s;
+    o = 3 * a; tan[o] += ux; tan[o + 1] += uy; tan[o + 2] += uz; bit[o] += vx; bit[o + 1] += vy; bit[o + 2] += vz;
+    o = 3 * b; tan[o] += ux; tan[o + 1] += uy; tan[o + 2] += uz; bit[o] += vx; bit[o + 1] += vy; bit[o + 2] += vz;
+    o = 3 * c; tan[o] += ux; tan[o + 1] += uy; tan[o + 2] += uz; bit[o] += vx; bit[o + 1] += vy; bit[o + 2] += vz;
   }
+  const normals = new Float32Array(count * 3);
+  const tangents = new Float32Array(count * 4);
+  for (let v = 0; v < count; v += 1) {
+    const w = 3 * map[v];
+    const l = Math.sqrt(sum[w] * sum[w] + sum[w + 1] * sum[w + 1] + sum[w + 2] * sum[w + 2]) || 1;
+    const nx = sum[w] / l, ny = sum[w + 1] / l, nz = sum[w + 2] / l;
+    normals[3 * v] = nx; normals[3 * v + 1] = ny; normals[3 * v + 2] = nz;
+    let tx = tan[3 * v], ty = tan[3 * v + 1], tz = tan[3 * v + 2];
+    const along = tx * nx + ty * ny + tz * nz;
+    tx -= nx * along; ty -= ny * along; tz -= nz * along;
+    const tl = Math.sqrt(tx * tx + ty * ty + tz * tz) || 1;
+    tx /= tl; ty /= tl; tz /= tl;
+    const side = (ny * tz - nz * ty) * bit[3 * v] + (nz * tx - nx * tz) * bit[3 * v + 1] + (nx * ty - ny * tx) * bit[3 * v + 2];
+    tangents[4 * v] = tx; tangents[4 * v + 1] = ty; tangents[4 * v + 2] = tz; tangents[4 * v + 3] = side < 0 ? -1 : 1;
+  }
+  return { normals, tangents };
+}
 
-  /** Write one clip's value at `time` into `pose` (nodes the clip does not animate keep their rest value). */
-  sample(name, time, pose = this.pose) {
-    const clip = this.asset.clips.get(name);
-    check(clip, `클립 ${name}`);
-    pose.copy(this.rest);
-    const t = clamp(time, 0, clip.duration);
-    for (const track of clip.tracks) {
-      const { times, values, step } = track;
-      const last = times.length - 1;
-      let hi = 0;
-      if (t >= times[last]) hi = last;
-      else {
-        let lo = 0;
-        hi = last;
-        while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (times[mid] <= t) lo = mid; else hi = mid; }
-        hi = times[hi] <= t ? hi : lo + 1;
-      }
-      const from = Math.max(0, hi - 1);
-      const span = times[hi] - times[from];
-      const alpha = step || span <= 0 || hi === from ? 0 : clamp((t - times[from]) / span, 0, 1);
-      const sourceIndex = hi === from ? hi : (t >= times[hi] ? hi : from);
-      const width = track.path === 'rotation' ? 4 : 3;
-      const target = track.path === 'rotation' ? pose.rotation : track.path === 'scale' ? pose.scale : pose.translation;
-      if (step || hi === from || alpha === 0) {
-        const index = step ? (t >= times[hi] ? hi : from) : sourceIndex;
-        for (let k = 0; k < width; k += 1) target[track.node * width + k] = values[index * width + k];
-      } else if (track.path === 'rotation') {
-        slerp(target, track.node * 4, values, from * 4, values, hi * 4, alpha);
-      } else {
-        lerp3(target, track.node * 3, values, from * 3, values, hi * 3, alpha);
-      }
+/** Share of soft light each point keeps, from the other hand, the instrument and its own fingers. */
+function occlusion(P, N, rest, balls) {
+  const count = P.length / 3;
+  const out = new Float32Array(count);
+  const n = balls.length;
+  const S = new Float32Array(n * 5);
+  balls.forEach(([x, y, z, r], i) => S.set([x, y, z, r, 36 * r * r], 5 * i));
+  for (let v = 0; v < count; v += 1) {
+    const x = P[3 * v], y = P[3 * v + 1], z = P[3 * v + 2];
+    const nx = N[3 * v], ny = N[3 * v + 1], nz = N[3 * v + 2];
+    let keep = 1;
+    for (let i = 0; i < n * 5; i += 5) {
+      const dx = S[i] - x, dy = S[i + 1] - y, dz = S[i + 2] - z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > S[i + 4]) continue; // farther than six radii: no visible shade
+      const r = S[i + 3], l = Math.sqrt(d2) + 1e-6;
+      const h = r / Math.max(l, r * 1.04);
+      const facing = (nx * dx + ny * dy + nz * dz) / l * 0.72 + 0.28;
+      if (facing > 0) keep *= 1 - Math.min((facing < 1 ? facing : 1) * h * h, 0.9);
     }
-    return pose;
+    // the instrument is a box of 102 x 20 x 27 mm
+    const dx = Math.max(-51, Math.min(51, x)) - x, dy = Math.max(-10, Math.min(10, y)) - y, dz = Math.max(-27, Math.min(0, z)) - z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d > 0.3) keep *= 1 - 0.55 * Math.min(1, Math.max(0, (nx * dx + ny * dy + nz * dz) / d * 0.72 + 0.28)) * (6 / (6 + d)) ** 2;
+    out[v] = Math.min(1, keep / Math.max(rest[v] / 255, 0.05)) ** 0.85;
   }
+  return out;
+}
 
-  /** out = lerp/slerp(a, b, t) */
-  static blend(out, a, b, t) {
-    const count = a.scale.length / 3;
-    for (let i = 0; i < count; i += 1) {
-      lerp3(out.translation, i * 3, a.translation, i * 3, b.translation, i * 3, t);
-      lerp3(out.scale, i * 3, a.scale, i * 3, b.scale, i * 3, t);
-      slerp(out.rotation, i * 4, a.rotation, i * 4, b.rotation, i * 4, t);
-    }
-    return out;
+/** A cloth cuff that follows the forearm: rings that hug the arm, plus a margin, running on to the elbow, where it fades out. */
+function sleeve(P, arm) {
+  const w = arm.slice(0, 3);
+  const dl = Math.hypot(arm[3], arm[4], arm[5]);
+  const d = [arm[3] / dl, arm[4] / dl, arm[5] / dl];
+  let u = [d[2], 0, -d[0]]; // across the arm
+  const ul = Math.hypot(...u) || 1;
+  u = u.map(x => x / ul);
+  const s = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const { segments: SEG, rings: RINGS, from: CUFF_FROM, length: CUFF_LEN } = SLEEVE;
+  const count = P.length / 3;
+  const T = new Float32Array(count), R = new Float32Array(count), A = new Int32Array(count);
+  let end = CUFF_FROM;
+  for (let v = 0; v < count; v += 1) {
+    const q = [P[3 * v] - w[0], P[3 * v + 1] - w[1], P[3 * v + 2] - w[2]];
+    const t = q[0] * d[0] + q[1] * d[1] + q[2] * d[2];
+    const a = q[0] * u[0] + q[1] * u[1] + q[2] * u[2];
+    const b = q[0] * s[0] + q[1] * s[1] + q[2] * s[2];
+    T[v] = t; R[v] = Math.hypot(a, b);
+    A[v] = Math.floor(((Math.atan2(b, a) / (2 * Math.PI) + 1) % 1) * SEG) % SEG;
+    end = Math.max(end, t);
   }
-
-  /**
-   * Cup openness 0 (closed, the scene's default hold) → 1 (open). The first half of the authored
-   * Wah_Loop is exactly that path, so the in-between poses are the asset's own, not a guess.
-   */
-  setOpenness(openness) {
-    const w = clamp(Number.isFinite(openness) ? openness : 0, 0, 1);
-    if (this.hasWah) {
-      this.sample(CLIP.wah, w * this.asset.clips.get(CLIP.wah).duration / 2);
-    } else {
-      const [a, b] = this.scratch;
-      this.sample(CLIP.closed, 0, a);
-      this.sample(CLIP.open, 0, b);
-      HandRig.blend(this.pose, a, b, w);
-    }
-    this.update();
-    return w;
+  const radius = [];
+  for (let j = 0; j <= RINGS; j += 1) {
+    const t = CUFF_FROM + CUFF_LEN * j / RINGS;
+    const at = Math.min(t, end - 8);
+    const ring = new Float32Array(SEG);
+    for (let v = 0; v < count; v += 1) if (Math.abs(T[v] - at) < 10 && R[v] < 60) ring[A[v]] = Math.max(ring[A[v]], R[v]);
+    const mean = ring.reduce((m, x) => m + x, 0) / Math.max(1, ring.filter(x => x > 0).length);
+    for (let i = 0; i < SEG; i += 1) if (!ring[i]) ring[i] = mean;
+    let soft = ring;
+    for (let pass = 0; pass < 4; pass += 1) soft = soft.map((x, i) => Math.max(ring[i] * 0.98, (soft[(i + SEG - 1) % SEG] + x * 2 + soft[(i + 1) % SEG]) / 4));
+    const flare = 2.6 + (j === 0 ? 1.4 : 0) + Math.max(0, t - end) * 0.03;
+    radius.push(soft.map(x => x + flare));
   }
-
-  /** World matrices for every node from the current pose. */
-  update() {
-    const { asset, pose, world, tmp } = this;
-    for (const index of asset.order) {
-      const parent = asset.nodes[index].parent;
-      if (parent < 0) {
-        compose(world, index * 16, pose.translation, index * 3, pose.rotation, index * 4, pose.scale, index * 3);
-      } else {
-        compose(tmp, 0, pose.translation, index * 3, pose.rotation, index * 4, pose.scale, index * 3);
-        multiply(world, index * 16, world, parent * 16, tmp, 0);
+  const total = (RINGS + 1) * SEG;
+  const positions = new Float32Array(total * 3), normals = new Float32Array(total * 3);
+  for (let j = 0; j <= RINGS; j += 1) {
+    const t = CUFF_FROM + CUFF_LEN * j / RINGS;
+    for (let i = 0; i < SEG; i += 1) {
+      const a = 2 * Math.PI * i / SEG;
+      const out = [0, 1, 2].map(k => u[k] * Math.cos(a) + s[k] * Math.sin(a));
+      for (let k = 0; k < 3; k += 1) {
+        positions[3 * (j * SEG + i) + k] = w[k] + d[k] * t + out[k] * radius[j][i];
+        normals[3 * (j * SEG + i) + k] = out[k];
       }
     }
   }
+  return { positions, normals };
+}
 
-  /**
-   * Joint matrices (uniform scale baked in) for one skin: S · world(joint) · inverseBind.
-   * @param {number} skinIndex @param {number} scale @param {Float32Array} out length >= joints*16
-   */
-  skinMatrices(skinIndex, scale, out) {
-    const skin = this.asset.skins[skinIndex];
-    skin.joints.forEach((node, j) => {
-      multiply(out, j * 16, this.world, node * 16, skin.inverseBind, j * 16);
-      for (let col = 0; col < 4; col += 1) for (let row = 0; row < 3; row += 1) out[j * 16 + col * 4 + row] *= scale;
-    });
-    return out;
-  }
+/** 0 at the cuff's edge, 1 at its end near the elbow, for every point of the sleeve. */
+function sleeveReach() {
+  const { segments, rings } = SLEEVE;
+  return Float32Array.from({ length: (rings + 1) * segments }, (_, i) => Math.floor(i / segments) / rings);
+}
 
-  /**
-   * The same joint matrices as 3 x vec4 rows per joint (affine; the last row is always 0 0 0 1),
-   * which is what the vertex shader reads: 78 uniform vectors instead of 104.
-   * @param {number} skinIndex @param {number} scale @param {Float32Array} [out] length >= joints*12
-   */
-  skinRows(skinIndex, scale, out = new Float32Array(MAX_JOINTS * 12)) {
-    const skin = this.asset.skins[skinIndex];
-    const m = this.joint;
-    skin.joints.forEach((node, j) => {
-      multiply(m, 0, this.world, node * 16, skin.inverseBind, j * 16);
-      for (let row = 0; row < 3; row += 1) {
-        for (let col = 0; col < 4; col += 1) out[j * 12 + row * 4 + col] = m[col * 4 + row] * scale;
-      }
-    });
-    return out;
-  }
-
-  /** CPU linear-blend skinning of one mesh with the current pose (tests, bounds, debugging). */
-  skinVertices(meshIndex, scale = 1, out = new Float32Array(this.asset.meshes[meshIndex].count * 3)) {
-    const mesh = this.asset.meshes[meshIndex];
-    const bones = this.skinMatrices(mesh.skin, scale, new Float32Array(MAX_JOINTS * 16));
-    for (let v = 0; v < mesh.count; v += 1) {
-      const [x, y, z] = [mesh.positions[v * 3], mesh.positions[v * 3 + 1], mesh.positions[v * 3 + 2]];
-      let [px, py, pz] = [0, 0, 0];
-      for (let k = 0; k < 4; k += 1) {
-        const weight = mesh.weights[v * 4 + k];
-        if (!weight) continue;
-        const o = mesh.joints[v * 4 + k] * 16;
-        px += weight * (bones[o] * x + bones[o + 4] * y + bones[o + 8] * z + bones[o + 12]);
-        py += weight * (bones[o + 1] * x + bones[o + 5] * y + bones[o + 9] * z + bones[o + 13]);
-        pz += weight * (bones[o + 2] * x + bones[o + 6] * y + bones[o + 10] * z + bones[o + 14]);
-      }
-      out[v * 3] = px; out[v * 3 + 1] = py; out[v * 3 + 2] = pz;
+function sleeveIndices() {
+  const { segments: SEG, rings: RINGS } = SLEEVE;
+  const out = new Uint16Array(RINGS * SEG * 6);
+  let n = 0;
+  for (let j = 0; j < RINGS; j += 1) {
+    for (let i = 0; i < SEG; i += 1) {
+      const a = j * SEG + i, b = j * SEG + (i + 1) % SEG, c = a + SEG, d = b + SEG;
+      out.set([a, b, d, a, d, c], n);
+      n += 6;
     }
-    return out;
   }
-
-  /**
-   * Box (in `scale` units) around both hands for camera framing, over the whole cup motion.
-   * Vertices that belong mostly to the forearm or the wrist are left out: the arms run off-screen,
-   * and counting them would push the camera away from the hands and the instrument.
-   */
-  framingBounds(scale = 1, samples = [0, 0.25, 0.5, 0.75, 1]) {
-    const lo = [Infinity, Infinity, Infinity];
-    const hi = [-Infinity, -Infinity, -Infinity];
-    const saved = new Pose(this.asset.nodes.length);
-    saved.copy(this.pose);
-    for (const sample of samples) {
-      this.setOpenness(sample);
-      this.asset.meshes.forEach((mesh, meshIndex) => {
-        const points = this.skinVertices(meshIndex, scale);
-        for (let v = 0; v < mesh.count; v += 1) {
-          let arm = 0;
-          for (let k = 0; k < 4; k += 1) if (mesh.joints[v * 4 + k] <= 1) arm += mesh.weights[v * 4 + k];
-          if (arm > 0.5) continue;
-          for (let axis = 0; axis < 3; axis += 1) {
-            lo[axis] = Math.min(lo[axis], points[v * 3 + axis]);
-            hi[axis] = Math.max(hi[axis], points[v * 3 + axis]);
-          }
-        }
-      });
-    }
-    this.pose.copy(saved);
-    this.update();
-    return { lo, hi };
-  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -410,8 +252,8 @@ export class HandRig {
 // ---------------------------------------------------------------------------------------------
 
 /**
- * Cup motion controller. `value` is the clip-time openness 0 (closed hold) → 1 (cup open); the
- * authored clip already eases both ends, so the wah target is a plain triangle wave in this domain.
+ * Cup motion controller. `value` is the openness of the cup, 0 (closed hold) → 1 (cup open).
+ * The spring below rounds the turns, so the wah target is a plain triangle wave.
  *  hold / open   rest at the end poses       manual   follows a chosen value
  *  wah           looping open ↔ closed (one cycle per second × speed)
  * Moves are critically damped, so switching modes never snaps and never overshoots.
@@ -480,104 +322,30 @@ export class HandMotion {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Sleeves: a cloth cuff over each forearm stub. The asset's own renders use one; it is not in the GLB.
-// ---------------------------------------------------------------------------------------------
-
-/** Metres, in the forearm bone's frame: +Y runs elbow → wrist, +Z is the back of the hand. */
-export const SLEEVE = Object.freeze({ y0: -0.13, y1: 0.03, rx: 0.0365, rz: 0.027, rings: 12, segments: 40 });
-const flare = t => 1 + 0.06 * (1 - t) + 0.05 * Math.max(0, (t - 0.85) / 0.15);
-const flareSlope = t => -0.06 + (t > 0.85 ? 0.05 / 0.15 : 0);
-
-/** Rigid inverse of a column-major 4x4 that holds a rotation and a translation only. */
-function invertRigid(m) {
-  const out = new Float32Array(16);
-  for (let row = 0; row < 3; row += 1) for (let col = 0; col < 3; col += 1) out[col * 4 + row] = m[row * 4 + col];
-  for (let row = 0; row < 3; row += 1) out[12 + row] = -(out[row] * m[12] + out[4 + row] * m[13] + out[8 + row] * m[14]);
-  out[15] = 1;
-  return out;
-}
-
-/**
- * Elliptical tube, closed at the elbow end and open at the wrist, in the pose the mesh was baked in.
- * It is bound 100 % to the forearm joint, so it follows the forearm through every clip.
- */
-function buildSleeve(asset, skinIndex) {
-  const { y0, y1, rx, rz, rings, segments } = SLEEVE;
-  const bind = invertRigid(asset.skins[skinIndex].inverseBind); // joint 0 of each skin is the forearm
-  const point = (x, y, z) => [0, 1, 2].map(r => bind[r] * x + bind[4 + r] * y + bind[8 + r] * z + bind[12 + r]);
-  const vector = (x, y, z) => {
-    const v = [0, 1, 2].map(r => bind[r] * x + bind[4 + r] * y + bind[8 + r] * z);
-    const length = Math.hypot(...v) || 1;
-    return v.map(n => n / length);
-  };
-  const count = (rings + 1) * segments + segments + 1;
-  const positions = new Float32Array(count * 3);
-  const normals = new Float32Array(count * 3);
-  const tangents = new Float32Array(count * 4);
-  const uvs = new Float32Array(count * 2);
-  const weights = new Float32Array(count * 4);
-  const joints = new Uint8Array(count * 4);
-  const put = (index, p, n) => {
-    positions.set(point(...p), index * 3);
-    normals.set(vector(...n), index * 3);
-    tangents.set([...vector(1, 0, 0), 1], index * 4);
-    weights[index * 4] = 1;
-  };
-  for (let j = 0; j <= rings; j += 1) {
-    const t = j / rings;
-    const y = y0 + (y1 - y0) * t;
-    const f = flare(t);
-    const slope = flareSlope(t) / (y1 - y0);
-    for (let i = 0; i < segments; i += 1) {
-      const a = (Math.PI * 2 * i) / segments;
-      const [c, s] = [Math.cos(a), Math.sin(a)];
-      put(j * segments + i, [rx * f * c, y, rz * f * s], [c / (rx * f), -slope / f, s / (rz * f)]);
-    }
-  }
-  const cap = (rings + 1) * segments;
-  for (let i = 0; i < segments; i += 1) {
-    const a = (Math.PI * 2 * i) / segments;
-    const f = flare(0);
-    put(cap + i, [rx * f * Math.cos(a), y0, rz * f * Math.sin(a)], [0, -1, 0]);
-  }
-  put(count - 1, [0, y0, 0], [0, -1, 0]);
-
-  const indices = new Uint16Array((rings * segments * 2 + segments) * 3);
-  let k = 0;
-  for (let j = 0; j < rings; j += 1) {
-    for (let i = 0; i < segments; i += 1) {
-      const a = j * segments + i;
-      const b = j * segments + ((i + 1) % segments);
-      const c = (j + 1) * segments + ((i + 1) % segments);
-      const d = (j + 1) * segments + i;
-      indices.set([a, c, b, a, d, c], k);
-      k += 6;
-    }
-  }
-  for (let i = 0; i < segments; i += 1) {
-    indices.set([count - 1, cap + i, cap + ((i + 1) % segments)], k);
-    k += 3;
-  }
-  const side = asset.meshes.find(mesh => mesh.skin === skinIndex)?.side ?? 'L';
-  return { name: `Sleeve_${side}`, side, skin: skinIndex, count, positions, normals, tangents, uvs, joints, weights, indices, sleeve: true };
-}
-
-// ---------------------------------------------------------------------------------------------
 // Everything the viewer needs on the CPU side
 // ---------------------------------------------------------------------------------------------
 
 export class HandScene {
-  /** @param {ReturnType<typeof parseHandAsset>} asset */
+  /** @param {Awaited<ReturnType<typeof loadHandAsset>>} asset */
   constructor(asset, { smooth = true } = {}) {
+    check(asset?.hands?.length === 2 && asset.steps >= 2, '구성');
     this.asset = asset;
-    this.rig = new HandRig(asset);
     this.motion = new HandMotion({ smooth });
-    this.sleeves = asset.skins.map((_, skin) => buildSleeve(asset, skin));
-    /** Box around both hands (metres), over the whole cup range; the forearm stubs are left out. */
-    this.bounds = this.rig.framingBounds(1);
-    this.rows = asset.skins.map(() => new Float32Array(MAX_JOINTS * 12));
+    // What is on screen: the stored steps stay untouched, these arrays are what the GPU gets.
+    this.hands = asset.hands.map(({ side, indices, uvs, poses, shade }) => {
+      const [first] = poses;
+      const moves = poses.length > 1;
+      return {
+        side, indices, uvs, poses, shade, moves,
+        /** Arrays that change with the opening. */
+        changes: moves ? ['positions', 'normals', 'tangents', 'occ'] : ['occ'],
+        positions: first.positions.slice(), normals: first.normals.slice(), tangents: first.tangents.slice(), occ: shade[0].slice(),
+        sleeve: { positions: first.sleeve.positions.slice(), normals: first.sleeve.normals.slice(), occ: sleeveReach(), indices: sleeveIndices() },
+      };
+    });
     this.applied = 0;
-    this.rig.setOpenness(0);
+    /** Goes up whenever the arrays change, so the renderer knows when to send them again. */
+    this.version = 1;
   }
 
   get openness() {
@@ -588,23 +356,28 @@ export class HandScene {
     this.motion.configure(options);
   }
 
-  /** Advance the motion by `dt` seconds and pose the rig. Returns true while it is still moving. */
+  /** Advance the motion by `dt` seconds and pose the hands. Returns true while they are still moving. */
   update(dt) {
     const active = this.motion.update(dt);
-    if (this.motion.value !== this.applied) {
-      this.applied = this.motion.value;
-      this.rig.setOpenness(this.applied);
-    }
+    if (this.motion.value !== this.applied) this.setOpenness(this.motion.value);
     return active;
   }
 
-  /** Bounds in scene units: [lo, hi] */
-  sceneBounds(scale) {
-    return [this.bounds.lo.map(n => n * scale), this.bounds.hi.map(n => n * scale)];
-  }
-
-  /** Bone rows (3 x vec4 per joint) for one skin at the current pose, scaled to scene units. */
-  boneRows(skin, scale) {
-    return this.rig.skinRows(skin, scale, this.rows[skin]);
+  /** Cup openness 0 (closed hold) → 1 (open): between two stored steps the points move along a straight line. */
+  setOpenness(openness) {
+    this.applied = clamp(Number.isFinite(openness) ? openness : 0, 0, 1);
+    const x = this.applied * (this.asset.steps - 1);
+    const i = Math.min(Math.floor(x), this.asset.steps - 2);
+    const t = x - i;
+    const mix = (out, a, b) => { for (let k = 0; k < out.length; k += 1) out[k] = a[k] + (b[k] - a[k]) * t; };
+    for (const hand of this.hands) {
+      mix(hand.occ, hand.shade[i], hand.shade[i + 1]);
+      if (!hand.moves) continue;
+      const [a, b] = [hand.poses[i], hand.poses[i + 1]];
+      for (const name of ['positions', 'normals', 'tangents']) mix(hand[name], a[name], b[name]);
+      for (const name of ['positions', 'normals']) mix(hand.sleeve[name], a.sleeve[name], b.sleeve[name]);
+    }
+    this.version += 1;
+    return this.applied;
   }
 }
