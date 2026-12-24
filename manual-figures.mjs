@@ -328,22 +328,22 @@ FIGURES['breath-effect'] = () => {
   const c = makeCtx('effect'), {R, T, L, P, C} = c
   const button = (x, text, pressed) => R(x, 42, 76, 40, {r: 10, fill: pressed ? K.soft : K.paper, stroke: pressed ? K.softLine : K.line, sw: 2}) +
     T(x + 38, 68, text, {size: 16.5, weight: 800, anchor: 'middle', tone: pressed ? 'accent' : 'ink'})
-  return c.svg(480, 262, '호흡 방향을 고르면 바뀌는 것', '날숨이나 들숨 버튼을 누르면 연주 설명의 문구가 바뀌고, 3D 장면은 그대로입니다.',
+  return c.svg(480, 262, '호흡 방향을 고르면 바뀌는 것', '날숨이나 들숨 버튼을 누르면 연주 설명의 문구가 바뀌고, 3D 장면에서는 볼이 조금 부풀거나 들어갑니다.',
     R(8, 8, 190, 104, {r: 14, fill: K.base, stroke: K.line}) + T(22, 31, '호흡 방향', {size: 14.5, tone: 'muted'}) + button(22, '날숨', true) + button(108, '들숨', false) +
-    R(8, 154, 190, 96, {r: 14, fill: K.navy}) + C(103, 192, 22, {fill: K.steelDark}) + P('M91 187 h24 M91 198 h24', {stroke: '#ffffff', sw: 2.5}) + T(103, 238, '3D 장면', {size: 14.5, tone: 'light', anchor: 'middle'}) +
-    L(103, 114, 103, 148, {c: 'muted', dash: '5 5', arrow: 'end', w: 2}) + R(56, 122, 94, 22, {r: 11, fill: K.badSoft}) + T(103, 138, '변화 없음', {size: 14, tone: 'bad', anchor: 'middle', weight: 800}) +
+    R(8, 154, 190, 96, {r: 14, fill: K.navy}) + C(103, 188, 24, {fill: K.skin, stroke: K.skinDark, sw: 2}) + P('M93 182 h6 M107 182 h6', {stroke: K.ink, sw: 2.5}) + P('M97 199 h12', {stroke: K.lipDark, sw: 4}) + P('M74 194 h-16 l6 -5 m-6 5 l6 5 M132 194 h16 l-6 -5 m6 5 l-6 5', {stroke: '#ffffff', sw: 2.5}) + T(103, 238, '3D 장면', {size: 14.5, tone: 'light', anchor: 'middle'}) +
+    L(103, 114, 103, 148, {c: 'violet', dash: '5 5', arrow: 'end', w: 2}) + R(56, 122, 94, 22, {r: 11, fill: K.goodSoft}) + T(103, 138, '볼만 조금', {size: 14, tone: 'good', anchor: 'middle', weight: 800}) +
     L(202, 60, 252, 60, {c: 'violet', arrow: 'end', w: 3}) +
     R(256, 12, 216, 150, {r: 14, fill: K.paper, stroke: K.softLine, sw: 2}) + T(272, 38, '연주 설명', {size: 16, weight: 800, tone: 'accent'}) +
     T(272, 66, '관찰 위치 D · 입술 접촉', {size: 15, weight: 800}) + T(272, 90, '입에서 하모니카 쪽으로', {size: 14.5, tone: 'muted', weight: 500}) + T(272, 110, '숨을 내쉽니다.', {size: 14.5, tone: 'muted', weight: 500}) +
     R(268, 122, 192, 30, {r: 8, fill: K.soft}) + T(280, 142, '음 정보 · 검증 대기', {size: 14.5, tone: 'accent', weight: 700}) +
-    T(364, 196, '바뀌는 것은 글자뿐이에요', {size: 15, anchor: 'middle'}) + T(364, 220, '장면을 보며 위치와', {size: 14.5, tone: 'muted', anchor: 'middle', weight: 500}) + T(364, 240, '숨의 방향을 함께 떠올리세요', {size: 14.5, tone: 'muted', anchor: 'middle', weight: 500}))
+    T(364, 196, '글과 함께 볼도 움직여요', {size: 15, anchor: 'middle'}) + T(364, 220, '날숨에는 살짝 부풀고', {size: 14.5, tone: 'muted', anchor: 'middle', weight: 500}) + T(364, 240, '들숨에는 살짝 들어가요', {size: 14.5, tone: 'muted', anchor: 'middle', weight: 500}))
 }
 
 // ---------------------------------------------------------------- 8. 얼굴(머리) 투명도
 FIGURES['transparency-layers'] = () => {
   const c = makeCtx('layers'), {R, T, C, P, L} = c
   const rows = [
-    ['얼굴 윤곽', '점점 옅어져요 (0–100%)', 'warn', K.steelDark],
+    ['얼굴', '실사 → 윤곽 → 숨김 (0–100%)', 'warn', K.steelDark],
     ['입술', '항상 그대로 보여요', 'good', K.lip],
     ['손', '영향 없어요 · 숨김 버튼 사용', 'ink', K.skin],
     ['하모니카', '항상 그대로 보여요', 'good', K.steel]
@@ -354,7 +354,7 @@ FIGURES['transparency-layers'] = () => {
       (i === 0 ? C(40, y + 25, 17, {fill: K.base, stroke: color, sw: 2.5, dash: '4 3'}) : i === 1 ? P(`M22 ${y + 25} a18 12 0 1 0 36 0 a18 12 0 1 0 -36 0`, {stroke: color, sw: 7}) : i === 2 ? R(24, y + 10, 32, 30, {r: 12, fill: color, stroke: K.skinDark, sw: 2}) : R(22, y + 12, 36, 26, {r: 6, fill: color, stroke: K.steelDark, sw: 2})) +
       T(78, y + 31, name, {size: 17, weight: 800}) + T(190, y + 31, status, {size: 15.5, tone})
   }).join('')
-  return c.svg(480, 248, '투명도의 영향을 받는 것', '얼굴 윤곽만 옅어지고 입술, 손, 하모니카는 투명도와 관계없이 그대로 보입니다.', body)
+  return c.svg(480, 248, '투명도의 영향을 받는 것', '얼굴만 실사에서 윤곽으로, 다시 숨김으로 바뀌고 입술, 손, 하모니카는 투명도와 관계없이 그대로 보입니다.', body)
 }
 FIGURES['transparency-linked'] = () => {
   const c = makeCtx('linked'), {R, T, L, C, P} = c
@@ -535,7 +535,7 @@ FIGURES['screen-map'] = () => markedShot('screen-map', '데스크톱 화면 전�
   {name: 'menus', text: '학습 메뉴 네 개: 얼굴 투명도, 연주 위치, 호흡 방향, 연주 설명'},
   {name: 'actions', text: '사용 안내와 매뉴얼 버튼'},
   {name: 'stage', text: '3D 관찰 장면', badgeAt: 0.62},
-  {name: 'headSlider', text: '머리 투명도 슬라이더', badgeAt: 0.62},
+  {name: 'headSlider', text: '머리 투명도: 실사, 윤곽, 숨김', badgeAt: 0.62},
   {name: 'hands', text: '손 동작', badgeAt: 0.62},
   {name: 'views', text: '관찰 방향 버튼', badgeAt: 0.62},
   {name: 'intro', text: '제목과 상태 표시', badgeAt: 0.62},
@@ -562,8 +562,8 @@ FIGURES['ui-header'] = () => markedShot('ui-header', '휴대폰 폭의 헤더. �
   {name: 'manual', text: '매뉴얼: 이 안내서를 엽니다'}
 ])
 FIGURES['menu-transparency'] = () => markedShot('menu-transparency', '얼굴 투명도 메뉴를 연 모습. 슬라이더가 40퍼센트에 있습니다.', [
-  {name: 'value', text: '현재 투명도 값'}, {name: 'slider', text: '슬라이더: 0%는 윤곽 보임, 100%는 윤곽 숨김'},
-  {name: 'labels', text: '양 끝의 뜻'}, {name: 'hint', text: '입술은 항상 보인다는 안내'}
+  {name: 'value', text: '현재 투명도 값'}, {name: 'slider', text: '슬라이더: 0%는 실사, 100%는 숨김'},
+  {name: 'labels', text: '0% · 50% · 100%의 뜻'}, {name: 'hint', text: '입술은 항상 보이고 뒤에서는 윤곽이 된다는 안내'}
 ])
 FIGURES['menu-position'] = () => markedShot('menu-position', '연주 위치 메뉴를 연 모습. 관찰 위치 D가 선택되어 있습니다.', [
   {name: 'value', text: '현재 위치 (D)'}, {name: 'select', text: '위치 선택 상자: A부터 G까지'}
@@ -574,8 +574,8 @@ FIGURES['menu-breath'] = () => markedShot('menu-breath', '호흡 방향 메뉴�
 FIGURES['menu-explain'] = () => markedShot('menu-explain', '연주 설명 메뉴를 연 모습. 선택한 위치와 호흡의 설명, 음 정보 상태가 보입니다.', [
   {name: 'position', text: '선택한 위치와 입술 접촉'}, {name: 'breath', text: '호흡 방향 설명'}, {name: 'result', text: '음 정보 상태: 지금은 검증 대기'}
 ])
-FIGURES['ui-head-slider'] = () => markedShot('ui-head-slider', '3D 카드 아래의 머리 투명도 슬라이더. 40퍼센트로 놓여 있습니다.', [
-  {name: 'label', text: '이름과 안내: 입술은 제외'}, {name: 'value', text: '현재 값'}, {name: 'slider', text: '슬라이더'}, {name: 'help', text: '양 끝의 뜻'}
+FIGURES['ui-head-slider'] = () => markedShot('ui-head-slider', '3D 카드 아래의 머리 투명도 영역. 실사, 윤곽, 숨김 버튼 아래에 슬라이더가 있고 40퍼센트로 놓여 있습니다.', [
+  {name: 'label', text: '이름과 안내: 입술은 제외'}, {name: 'value', text: '현재 값'}, {name: 'looks', text: '버튼: 실사, 윤곽, 숨김'}, {name: 'slider', text: '슬라이더'}, {name: 'help', text: '0% · 50% · 100%의 뜻'}
 ])
 FIGURES['ui-hand-control'] = () => markedShot('ui-hand-control', '손 동작 영역. 잡기 버튼이 눌려 있고 컵 열림과 와와 속도 슬라이더가 있습니다.', [
   {name: 'heading', text: '이름과 현재 동작'}, {name: 'modes', text: '동작 버튼: 숨김, 잡기, 컵 열기, 와와'},
@@ -611,10 +611,10 @@ FIGURES['scene-pitch-shots'] = () => compare([
   {shot: 'scene-below', label: '↓ 아래에서 본 모습', alt: '아래쪽에서 올려다본 3D 장면'}
 ], 2)
 FIGURES['views-presets'] = () => compare([
-  {shot: 'view-front', label: '정면', alt: '정면에서 본 얼굴 윤곽과 하모니카. 구멍 반대쪽이 보입니다.'},
-  {shot: 'view-back', label: '후면', alt: '연주자 뒤에서 본 하모니카. 구멍과 입술 안쪽이 보입니다.'},
-  {shot: 'view-left', label: '왼쪽', alt: '연주자의 왼쪽에서 본 얼굴 윤곽과 하모니카의 옆모습'},
-  {shot: 'view-right', label: '오른쪽', alt: '연주자의 오른쪽에서 본 얼굴 윤곽과 하모니카의 옆모습'}
+  {shot: 'view-front', label: '정면', alt: '정면에서 본 얼굴과 하모니카. 구멍 반대쪽이 보입니다.'},
+  {shot: 'view-back', label: '후면', alt: '연주자 뒤에서 본 하모니카. 얼굴은 윤곽으로 바뀌고 구멍과 입술 안쪽이 보입니다.'},
+  {shot: 'view-left', label: '왼쪽', alt: '연주자의 왼쪽에서 본 얼굴과 하모니카의 옆모습'},
+  {shot: 'view-right', label: '오른쪽', alt: '연주자의 오른쪽에서 본 얼굴과 하모니카의 옆모습'}
 ], 2)
 FIGURES['positions-shots'] = () => compare([
   {shot: 'pos-a', label: 'A', alt: '입술이 왼쪽 끝 구멍에 닿은 후면 장면'},
@@ -622,10 +622,10 @@ FIGURES['positions-shots'] = () => compare([
   {shot: 'pos-g', label: 'G', alt: '입술이 오른쪽 끝 구멍에 닿은 후면 장면'}
 ], 3)
 FIGURES['transparency-steps'] = () => compare([
-  {shot: 'transp-0', label: '0% · 윤곽 보임', alt: '얼굴 윤곽이 또렷하게 보이는 장면'},
-  {shot: 'transp-35', label: '35%', alt: '얼굴 윤곽이 조금 옅어진 장면'},
-  {shot: 'transp-70', label: '70%', alt: '얼굴 윤곽이 많이 옅어진 장면'},
-  {shot: 'transp-100', label: '100% · 윤곽 숨김', alt: '얼굴 윤곽이 사라지고 손과 하모니카만 남은 장면'}
+  {shot: 'transp-0', label: '0% · 실사', alt: '피부와 머리카락이 있는 실사 얼굴이 보이는 장면'},
+  {shot: 'transp-30', label: '30%', alt: '피부가 옅어지면서 얼굴 윤곽이 드러나는 장면'},
+  {shot: 'transp-50', label: '50% · 윤곽', alt: '얼굴이 윤곽으로만 보이는 장면'},
+  {shot: 'transp-100', label: '100% · 숨김', alt: '얼굴이 사라지고 손과 하모니카만 남은 장면'}
 ], 2)
 FIGURES['hands-cup-steps'] = () => compare([
   {shot: 'hand-hold', label: '0% · 잡기', alt: '컵이 닫힌 손 모양'},

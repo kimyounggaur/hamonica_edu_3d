@@ -1,13 +1,12 @@
-// The player's face and lips, at real size next to the instrument and the hands. The face is an outline cut from an open
-// human body model (assets/head, made by scripts/make_head.py); the lips are drawn here, closed around the mouthpiece.
-// Millimetres, relative to the centre of the hole being played: +x the player's right, +y up, +z toward the player.
-import { gunzip, readAsset, unpack } from './packed.mjs';
+// Real sizes, what the camera keeps in view, and a pair of simple lips that marks the place while the head (face.mjs) has
+// not loaded, or cannot. Millimetres, relative to the centre of the hole being played: +x the player's right, +y up,
+// +z toward the player.
 
 /** Scene units per millimetre: the app's ten-hole body is 6.35 units for 102 mm. */
 export const UNIT = 6.35 / 102;
-/** What the camera keeps in view of the player, in scene units from the hole's centre: the face from the chin to the top
- *  of the forehead. The crown and the back of the head may run off the frame, so the instrument stays large. */
-export const FACE_BOX = Object.freeze([[-4.6, -3.9, -1.2], [4.6, 6.6, 1.2]].map(Object.freeze));
+/** What the camera keeps in view of the player, in scene units from the hole's centre: the face from the chin to the hair.
+ *  The crown and the back of the head may run off the frame, so the instrument stays large. */
+export const FACE_BOX = Object.freeze([[-4.6, -3.9, -1.2], [4.6, 7.6, 1.2]].map(Object.freeze));
 /** With the hands hidden there is only the mouth to look at: from the tip of the nose to the lower lip. */
 export const MOUTH_BOX = Object.freeze([[-1.55, -2.4, -1.2], [1.55, 2.9, 0.5]].map(Object.freeze));
 
@@ -28,9 +27,6 @@ const LIP = [
   { a: 12.2, t: -0.6, b: -0.4, p: 1.9, zs: 5.3, zt: 4.0, zb: 4.0, o: 1 },
   { a: 7.4, t: 6.3, b: 6.3, p: 2.0, zs: 3.0, zt: 2.8, zb: 2.8 },
 ];
-export const LIP_CURVES = LIP.length;
-/** Which of them is the border with the skin: the face outline starts there. */
-export const LIP_BORDER = 6;
 const CUPID = { 5: 0.55, 6: 1, 7: 0.5 };
 const smooth = x => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
@@ -106,80 +102,4 @@ export function lipMeshes(height, U = 120, V = 44) {
     }
   }
   return { vertices, outer: new Uint16Array(outer), inner: new Uint16Array(inner), edge: new Uint16Array(edge) };
-}
-
-/** One round of Loop subdivision: every edge gets a midpoint and the surface becomes smooth. */
-export function subdivide(P, T) {
-  const n = P.length / 3;
-  const edges = new Map();
-  const mid = new Uint32Array(T.length);
-  for (let t = 0; t < T.length; t += 3) {
-    for (let k = 0; k < 3; k += 1) {
-      const a = T[t + k], b = T[t + (k + 1) % 3], c = T[t + (k + 2) % 3];
-      const key = a < b ? a * n + b : b * n + a;
-      let e = edges.get(key);
-      if (!e) edges.set(key, e = { i: n + edges.size, a, b, c, d: -1 });
-      else e.d = c;
-      mid[t + k] = e.i;
-    }
-  }
-  const out = new Float32Array((n + edges.size) * 3);
-  const near = new Float32Array(n * 3), count = new Uint16Array(n);
-  const rim = new Float32Array(n * 3), open = new Uint8Array(n);
-  for (const { i, a, b, c, d } of edges.values()) {
-    count[a] += 1; count[b] += 1;
-    if (d < 0) { open[a] += 1; open[b] += 1; }
-    for (let k = 0; k < 3; k += 1) {
-      const x = P[3 * a + k], y = P[3 * b + k];
-      near[3 * a + k] += y; near[3 * b + k] += x;
-      if (d < 0) { rim[3 * a + k] += y; rim[3 * b + k] += x; }
-      out[3 * i + k] = d < 0 ? (x + y) / 2 : (3 * (x + y) + P[3 * c + k] + P[3 * d + k]) / 8;
-    }
-  }
-  for (let v = 0; v < n; v += 1) {
-    const m = count[v] || 1;
-    const beta = m === 3 ? 3 / 16 : 3 / (8 * m);
-    for (let k = 0; k < 3; k += 1) {
-      const x = P[3 * v + k];
-      out[3 * v + k] = open[v] === 2 ? 0.75 * x + 0.125 * rim[3 * v + k] : open[v] ? x : (1 - m * beta) * x + beta * near[3 * v + k];
-    }
-  }
-  const tri = new Uint32Array(T.length * 4);
-  for (let t = 0; t < T.length; t += 3) {
-    const [x, y, z] = [mid[t], mid[t + 1], mid[t + 2]];
-    tri.set([T[t], x, z, x, T[t + 1], y, z, y, T[t + 2], x, y, z], 4 * t);
-  }
-  return { P: out, T: tri };
-}
-
-/** Interleaved position and normal, ready for the GPU. */
-function shaped(P, T, scale) {
-  const N = new Float32Array(P.length);
-  for (let t = 0; t < T.length; t += 3) {
-    const a = 3 * T[t], b = 3 * T[t + 1], c = 3 * T[t + 2];
-    const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
-    const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
-    const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
-    for (const v of [a, b, c]) { N[v] += x; N[v + 1] += y; N[v + 2] += z; }
-  }
-  const vertices = new Float32Array(P.length * 2);
-  for (let v = 0; v < P.length; v += 3) {
-    const l = Math.sqrt(N[v] ** 2 + N[v + 1] ** 2 + N[v + 2] ** 2) || 1;
-    for (let k = 0; k < 3; k += 1) { vertices[2 * v + k] = P[v + k] * scale; vertices[2 * v + 3 + k] = N[v + k] / l; }
-  }
-  return vertices;
-}
-
-/** The face outline: open at the mouth, where the lips go, and at the neck, which the shader fades out. */
-export function buildFace(bytes) {
-  const { head, buffers } = unpack(bytes);
-  if (head.kind !== 'face' || !buffers.face || !buffers.tri) throw new TypeError('머리 모델 데이터 오류: 구성');
-  if (buffers.face.length !== head.verts * 3 || !buffers.tri.every(i => i < head.verts)) throw new TypeError('머리 모델 데이터 오류: 삼각형');
-  const { P, T } = subdivide(buffers.face, buffers.tri);
-  return { vertices: shaped(P, T, UNIT), indices: Uint16Array.from(T) };
-}
-
-/** @param {{files?: Record<string, string>|null, signal?: AbortSignal}} [options] files: see readAsset */
-export async function loadFace(options) {
-  return buildFace(await gunzip(await readAsset('head/head.txt', options)));
 }

@@ -33,7 +33,7 @@ MODELS = {"diatonic": "compact-study", "chromatic": "slide-study"}
 
 async def wait_ready(page, category="diatonic"):
     await expect(page.locator("#app")).to_have_attribute("data-load", "ready")
-    # The face outline is a file of its own and appears after the first paint.
+    # The head has files of its own and appears after the first paint; until then simple lips stand in.
     await expect(page.locator("#app")).to_have_attribute("data-face", re.compile("ready|error"))
     await expect(page.locator("#app")).to_have_attribute("data-model", MODELS[category])
     await expect(page.locator(f'[data-category="{category}"]')).to_have_attribute(
@@ -279,28 +279,30 @@ async def hands(page):
 
 
 async def assets(page, device):
-    """Each device loads one hand model, the face outline and the skin pictures, once."""
+    """Each device loads one hand model, the face with the picture of its skin in one size, and the other pictures, once."""
     paths = []
     page.on("request", lambda request: paths.append(request.url.partition("/assets/")[2]))
     await show(page)
     await wait_hands(page)
     used, other = ("hands-light.txt", "hands-pc.txt") if device == "mobile" else ("hands-pc.txt", "hands-light.txt")
-    expected = {f"hands/{used}", "hands/skin-color.jpg", "hands/skin-normal.jpg", "hands/skin-orm.jpg", "head/head.txt"}
+    color, other_color = ("skin-color-small.webp", "skin-color.webp") if device == "mobile" else ("skin-color.webp", "skin-color-small.webp")
+    expected = {f"hands/{used}", "hands/skin-color.jpg", "hands/skin-normal.jpg", "hands/skin-orm.jpg",
+                "face/face.txt", f"face/{color}", "face/skin-kind.webp", "face/skin-detail.webp", "face/hair.webp"}
     loaded = sorted(path for path in paths if path)
     assert loaded == sorted(expected), loaded
     await expect(page.locator("#head-note")).to_be_hidden()
-    return f"{device}: {used}와 얼굴·피부 파일을 한 번씩 요청, {other}는 요청하지 않음"
+    return f"{device}: {used}, {color}와 나머지 얼굴·피부 파일을 한 번씩 요청, {other}와 {other_color}는 요청하지 않음"
 
 
 async def missing_assets(page, context):
     """Without the face or the hands the rest of the scene stays usable and the page says what is missing."""
-    await page.route("**/assets/head/head.txt", lambda route: route.abort())
+    await page.route("**/assets/face/face.txt", lambda route: route.abort())
     await show(page)
     await wait_hands(page)
     await expect(page.locator("#app")).to_have_attribute("data-face", "error")
     await expect(page.locator("#head-note")).to_be_visible()
-    for slider in ("#transparency", "#head-transparency"):
-        assert await page.locator(slider).is_disabled(), f"{slider} has nothing to change"
+    for control in ("#transparency", "#head-transparency", '[data-look="real"]', '[data-look="outline"]', '[data-look="hidden"]'):
+        assert await page.locator(control).is_disabled(), f"{control} has nothing to change"
     await set_view(page, "back")
     held = await stage_shot(page, "missing-face-hold")
     await set_hand(page, "hidden")
@@ -320,12 +322,20 @@ async def missing_assets(page, context):
     await set_view(other, "back")
     await other.wait_for_timeout(150)
     outline = await stage_shot(other, "missing-hands")
+    await set_view(other, "right")
+    await other.wait_for_timeout(150)
+    skin = await stage_shot(other, "missing-hands-side")
+    await set_view(other, "back")
     await set_transparency(other, 100)
     await other.wait_for_timeout(150)
     lips = await stage_shot(other, "missing-hands-100")
-    # The camera is as close as with the hands hidden, so the picture matches the one of the other page without its face.
-    assert region_change(bare, lips, (.2, .3, .8, .7))[0] <= 2, "the same instrument and lips in both pages"
-    assert region_change(outline, lips, (.3, .0, .7, .35))[0] > 12, "the face outline is there"
+    # The camera is as close as with the hands hidden, so the instrument matches the one of the other page without its face.
+    # The stand-in lips are the simple ones, so only the ends of the instrument are compared.
+    for side in ((.24, .42, .36, .58), (.64, .42, .76, .58)):
+        assert region_change(bare, lips, side)[0] <= 2, "the same instrument in both pages"
+    assert region_change(bare, lips, (.42, .35, .58, .65))[1] < 40, "lips around the same hole in both pages"
+    assert region_change(outline, lips, (.3, .0, .7, .35))[0] > 12, "the outline of the face is there"
+    assert region_change(skin, lips, (.0, .1, .4, .9))[1] > 40, "and from the side its skin"
     assert not errors, errors
     await other.close()
     return "얼굴 파일이 없으면 안내와 함께 슬라이더만 꺼지고, 손 파일이 없으면 가까운 구도로 얼굴·입술·하모니카를 계속 봄"
@@ -358,6 +368,74 @@ async def seven_holes(page, device):
         largest, mean = region_change(shots[value, 0], shots[value, 100], side)
         assert mean < 4, f"{value}: the face covers the other holes (mean change {mean:.1f}, largest {largest})"
     return f"{device}: 구멍 7개를 고를 때마다 입술이 옮겨 가고 하모니카는 제자리, 후면에서 얼굴이 먼 구멍을 가리지 않음"
+
+
+async def looks(page, device):
+    """Skin, outline, hidden: the buttons and both sliders are one value, and from behind the skin gives way by itself."""
+    await show(page)
+    await wait_hands(page)
+    await set_view(page, "right")
+    shots = {}
+    for look, value in (("outline", 50), ("hidden", 100), ("real", 0)):
+        button = page.locator(f'button[data-look="{look}"]')
+        await button.click()
+        await expect(button).to_have_attribute("aria-pressed", "true")
+        assert await page.locator('button[data-look][aria-pressed="true"]').count() == 1
+        for slider in ("#transparency", "#head-transparency"):
+            assert await page.locator(slider).input_value() == str(value)
+        await page.wait_for_timeout(150)
+        shots[look] = await stage_shot(page, f"look-{device}-{look}")
+    face = (.05, .1, .5, .6)
+    assert region_change(shots["real"], shots["hidden"], face)[1] > 25, "the skin covers the side of the picture"
+    assert region_change(shots["outline"], shots["hidden"], face)[1] > 2, "the outline is thin, but there"
+    assert region_change(shots["real"], shots["outline"], face)[1] > 20
+    await set_range(page, "#head-transparency", 33)
+    assert await page.locator('button[data-look][aria-pressed="true"]').count() == 0, "between two looks none is pressed"
+    await expect(page.locator("#head-transparency")).to_have_attribute("aria-valuetext", "33%, 윤곽")
+    await page.locator('button[data-look="real"]').click()
+    await set_view(page, "back")
+    await page.wait_for_timeout(150)
+    behind = await stage_shot(page, f"look-{device}-behind")
+    await page.locator('button[data-look="outline"]').click()
+    await page.wait_for_timeout(150)
+    assert visual_difference(behind, await stage_shot(page, f"look-{device}-behind-outline")) < .002, "from behind, skin and outline look the same"
+    return f"{device}: 실사·윤곽·숨김 버튼과 두 슬라이더가 같은 값, 화면이 세 가지로 바뀌고 후면에서는 저절로 윤곽"
+
+
+async def breath_and_rest(page):
+    """The cheeks follow the breath, the lips go to the chosen hole, and between blinks the page draws nothing."""
+    await page.add_init_script("""(() => { window.haFrames = 0; const ask = window.requestAnimationFrame;
+      window.requestAnimationFrame = callback => { window.haFrames += 1; return ask.call(window, callback); }; })()""")
+    await show(page)
+    await wait_hands(page)
+    await set_hand(page, "hidden")
+    await set_view(page, "left")
+    await page.wait_for_timeout(900)
+    calm = await stage_shot(page, "breath-none")
+    shots = {}
+    for breath in ("blow", "draw"):
+        await open_menu(page, "호흡 방향")
+        await page.locator(f"#breath-{breath}").click()
+        await page.keyboard.press("Escape")
+        await page.wait_for_timeout(1800)
+        shots[breath] = await stage_shot(page, f"breath-{breath}")
+    cheek = (.55, .2, .95, .9)
+    assert region_change(calm, shots["blow"], cheek)[0] > 8 and region_change(shots["blow"], shots["draw"], cheek)[0] > 12, "the cheeks move"
+    # at most one blink can fall into this second; the page is at rest for most of it
+    await page.evaluate("window.haFrames = 0")
+    await page.wait_for_timeout(1000)
+    frames = await page.evaluate("window.haFrames")
+    assert frames < 40, f"{frames} pictures in a second without anything moving"
+    # without a chosen hole the player waits with closed lips, away from the instrument
+    await select_model(page, "chromatic")
+    await page.wait_for_timeout(700)
+    away = await stage_shot(page, "lips-away")
+    await select_position(page)
+    await page.keyboard.press("Escape")
+    await page.wait_for_timeout(1500)
+    held = await stage_shot(page, "lips-at-hole")
+    assert region_change(away, held, (.4, .3, .8, .8))[1] > 6, "the lips go to the instrument"
+    return f"날숨·들숨에 볼이 움직이고, 쉬는 1초 동안 {frames}번만 그리고, 위치를 고르면 입술이 하모니카로 옮겨 감"
 
 
 async def race_and_recovery(page):
@@ -804,6 +882,9 @@ async def main():
             ("V01-Mobile", mobile, lambda page, _: matrix(page, "mobile")),
             ("V02", desktop_motion, lambda page, _: continuity(page)),
             ("H13-Hands", desktop_motion, lambda page, _: hands(page)),
+            ("F30-Looks-Desktop", desktop, lambda page, _: looks(page, "desktop")),
+            ("F30-Looks-Mobile", mobile, lambda page, _: looks(page, "mobile")),
+            ("F31-Breath", desktop_motion, lambda page, _: breath_and_rest(page)),
             ("H15-Assets-Desktop", desktop, lambda page, _: assets(page, "desktop")),
             ("H15-Assets-Mobile", mobile, lambda page, _: assets(page, "mobile")),
             ("H15-Missing", desktop, missing_assets),

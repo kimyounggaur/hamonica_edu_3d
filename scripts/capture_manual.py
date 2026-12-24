@@ -46,7 +46,7 @@ PHONE = (390, 844)  # CSS pixels: the narrow layout, where controls stay readabl
 DESKTOP = (1100, 800)
 UI_SCALE = 2
 
-LIPS = dict(view="back", hand="hidden")  # the lips and the holes from the player's side; the face is see-through
+LIPS = dict(view="back", hand="hidden")  # the lips and the holes from the player's side; there the face is an outline
 # 3D scene states. Keys: category, position, transparency, hand, openness, view (a preset), keys, drag.
 STAGE_SHOTS = {
     "first-screen": dict(marks={"title": ".stage-top h2", "badge": "#view-status", "hint": "#viewer-help", "legend": ".stage-legend"}),
@@ -58,8 +58,8 @@ STAGE_SHOTS = {
     "view-left": dict(view="left", hand="hidden"),
     "view-right": dict(view="right", hand="hidden"),
     "transp-0": dict(transparency=0),
-    "transp-35": dict(transparency=35),
-    "transp-70": dict(transparency=70),
+    "transp-30": dict(transparency=30),
+    "transp-50": dict(transparency=50),
     "transp-100": dict(transparency=100),
     "pos-a": dict(position="demo-a", **LIPS),
     "pos-d": dict(position="demo-d", **LIPS),
@@ -76,7 +76,7 @@ STAGE_SHOTS = {
 
 
 async def ready(page, hands=True):
-    """The instrument, the face outline and the hands are on screen: they load one after another."""
+    """The instrument, the face and the hands are on screen: they load one after another."""
     await page.wait_for_function(
         "() => { const a = document.getElementById('app'); return a.dataset.load === 'ready' && a.dataset.model !== '' && a.dataset.face === 'ready'; }"
     )
@@ -283,7 +283,7 @@ async def capture_ui(browser, wanted, errors, shots):
     if want("ui-head-slider"):
         shots["ui-head-slider"] = await shoot_region(
             page, "ui-head-slider", (await doc_rects(page, {"r": ".head-transparency-control"}))["r"], UI_SCALE,
-            {"label": ".head-transparency-heading label", "value": "#head-transparency-value", "slider": "#head-transparency",
+            {"label": ".head-transparency-heading label", "value": "#head-transparency-value", "looks": ".head-looks", "slider": "#head-transparency",
              "help": "#head-transparency-help"}, pad=(0, 2, 2, 2))
     if want("ui-hand-control"):
         shots["ui-hand-control"] = await shoot_region(

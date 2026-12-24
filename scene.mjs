@@ -1,5 +1,7 @@
-import { faceOpacity } from './domain.mjs';
-import { FACE_BOX, MOUTH_BOX, lipMeshes } from './anatomy.mjs';
+import { headLook } from './domain.mjs';
+import { FACE_BOX, MOUTH_BOX, UNIT, lipMeshes } from './anatomy.mjs';
+import { AWAY, FaceScene, nearestBalls } from './face.mjs';
+import { FaceRenderer, decodeFaceTextures } from './face-gl.mjs';
 import { HAND_BOX, HandScene, handScale } from './hands.mjs';
 import { HandRenderer, decodeHandTextures } from './hands-gl.mjs';
 
@@ -19,8 +21,8 @@ const INITIAL_PITCH = 0.12;
 const FOV = 0.59;
 const PRESET_DURATION = 220;
 const HAND_FIT_DURATION = 0.3;
-/** Without a chosen hole the player waits this far behind the instrument, with the lips clear of it. */
-const AWAY = 1.3;
+/** Milliseconds from one blink to the next: at least, and how much longer it may take. */
+const BLINK_PAUSE = Object.freeze([2600, 3800]);
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const add = (a, b) => a.map((n, i) => n + b[i]);
@@ -116,14 +118,13 @@ const styles = {
   copper: material(0xb87f4e, 0.55),
   gasket: material(0x39465a, 0.22),
 };
-/** What the shader draws. 0: the instrument. */
-const KIND = Object.freeze({ lips: 1, film: 2, face: 3 });
+/** What the shader draws. 0: the instrument. The lips are the simple ones that stand in while there is no head. */
+const KIND = Object.freeze({ lips: 1, film: 2 });
 const LIPS = Object.freeze({
   outer: { ...material(0xbd746e), kind: KIND.lips },
   edge: { ...material(0xffb4ae), kind: KIND.lips },
   inner: { ...material(0xe58f8c), kind: KIND.film }, // see-through: the holes that the lips cover stay visible
 });
-const FACE = Object.freeze({ color: [0.66, 0.76, 0.94], metal: 0, kind: KIND.face });
 
 function triangle(mesh, a, b, c, normals) {
   const normal = normals ? null : unit(cross(sub(b, a), sub(c, a)));
@@ -335,7 +336,6 @@ uniform vec3 uColor;
 uniform float uOpacity;
 uniform float uMetal;
 uniform float uKind;
-uniform float uHeadDepth;
 varying vec3 vPosition;
 varying vec3 vLocal;
 varying vec3 vNormal;
@@ -354,19 +354,6 @@ void main() {
   color += vec3(0.77, 0.87, 0.99) * (spec * (0.12 + 0.41 * uMetal) + second * 0.09);
   color += vec3(0.49, 0.65, 0.87) * edge * (0.16 + 0.22 * uMetal);
   color += vec3(0.42, 0.53, 0.65) * studioBand * 0.15 * uMetal;
-  if (uKind > 2.5) {
-    // The face is an outline: it shows clearly only where its surface turns away. The neck fades out below the chin, and
-    // what stands between the eye and the mouth gives way: the back of the head (see headDepth) and whatever the eye is
-    // about to touch. The walls of the cheeks are not drawn from the inside.
-    float reach = distance(uEye, vPosition);
-    if (reach < 2.0 || vLocal.z > uHeadDepth) discard;
-    float shown = 0.055 + 0.66 * pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 2.2);
-    shown *= smoothstep(2.0, 5.5, reach) * smoothstep(-5.23, -3.11, vLocal.y - 0.30 * max(0.0, abs(vLocal.x) - 3.61));
-    shown *= 1.0 - smoothstep(uHeadDepth - 3.0, uHeadDepth, vLocal.z);
-    if (!gl_FrontFacing) shown *= 1.0 - smoothstep(0.6, 3.6, vLocal.z);
-    gl_FragColor = vec4(uColor, uOpacity * shown);
-    return;
-  }
   if (uKind > 1.5) {
     float turned = 1.0 - clamp(abs(dot(n, v)), 0.0, 1.0);
     gl_FragColor = vec4(uColor * (0.72 + 0.28 * keyLight + 0.10 * fillLight), uOpacity * (0.40 + 0.45 * turned * turned));
@@ -415,7 +402,7 @@ function makeProgram(gl) {
     const uniform = name => gl.getUniformLocation(program, name);
     return { program, position: attribute('aPosition'), normal: attribute('aNormal'),
       view: uniform('uView'), projection: uniform('uProjection'), offset: uniform('uOffset'),
-      eye: uniform('uEye'), color: uniform('uColor'), opacity: uniform('uOpacity'), metal: uniform('uMetal'), kind: uniform('uKind'), headDepth: uniform('uHeadDepth') };
+      eye: uniform('uEye'), color: uniform('uColor'), opacity: uniform('uOpacity'), metal: uniform('uMetal'), kind: uniform('uKind') };
   } catch (error) {
     if (program) gl.deleteProgram(program);
     throw error;
@@ -447,15 +434,18 @@ function uploadShared(gl, vertices, parts) {
   });
 }
 
+const AIR = Object.freeze({ none: 0, blow: 1, draw: -1 });
+const closeBitmaps = bitmaps => { for (const bitmap of Object.values(bitmaps ?? {})) bitmap.close?.(); };
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 export class Viewer {
-  constructor(canvas, { onViewChange = () => {}, onFailure = () => {}, onRestore = () => {}, onHandsStatus = () => {} } = {}) {
+  constructor(canvas, { onViewChange = () => {}, onFailure = () => {}, onRestore = () => {}, onHandsStatus = () => {}, onFaceStatus = () => {} } = {}) {
     this.canvas = canvas;
     this.onViewChange = onViewChange;
     this.onFailure = onFailure;
     this.onRestore = onRestore;
     this.onHandsStatus = onHandsStatus;
+    this.onFaceStatus = onFaceStatus;
     this.model = null;
     this.handAsset = null;
     this.hands = null;
@@ -464,11 +454,17 @@ export class Viewer {
     this.handRequest = 0;
     this.handOptions = { visible: false, mode: 'hold', speed: 1, openness: 0 };
     this.handFit = 0;
-    this.handClock = null;
+    this.faceAsset = null;
+    this.face = null;
+    this.faceGl = null;
+    this.faceBitmaps = null;
+    this.faceRequest = 0;
+    this.blinkTimer = null;
+    this.clock = null;
     this.drawn = false;
     this.position = null;
+    this.breath = 'none';
     this.transparency = 0;
-    this.faceData = null;
     this.yaw = INITIAL_YAW;
     this.pitch = INITIAL_PITCH;
     this.preset = null;
@@ -491,9 +487,8 @@ export class Viewer {
     this.shader = makeProgram(this.gl);
     this.instrument = [];
     this.lips = [];
-    this.face = [];
-    this.uploadFace();
-    this.handGl = null; // after a lost context the old GPU objects are gone; attachHands() rebuilds them
+    this.handGl = null; // after a lost context the old GPU objects are gone; attachHands() and attachFace() rebuild them
+    this.faceGl = null;
     if (this.model) this.rebuildModel();
   }
 
@@ -536,6 +531,7 @@ export class Viewer {
         this.initialize();
         this.lost = false;
         this.attachHands();
+        this.attachFace();
         this.onRestore();
         this.redraw();
       } catch (error) {
@@ -549,18 +545,6 @@ export class Viewer {
       this.gl.deleteBuffer(mesh.buffer);
       if (mesh.index) this.gl.deleteBuffer(mesh.index);
     }
-  }
-
-  /** The face outline from loadFace(). Until it is there the scene shows the lips, the instrument and the hands. */
-  setFace(face) {
-    this.faceData = face;
-    if (!this.lost) this.uploadFace();
-    this.redraw();
-  }
-
-  uploadFace() {
-    this.release(this.face);
-    this.face = this.faceData ? uploadShared(this.gl, this.faceData.vertices, [[this.faceData.indices, FACE]]) : [];
   }
 
   rebuildModel() {
@@ -578,8 +562,88 @@ export class Viewer {
     if (this.model === model) return;
     this.model = model;
     this.position = null;
+    this.face?.setInstrument(model?.id ?? null);
     if (!this.lost) this.rebuildModel();
     this.redraw();
+  }
+
+  /**
+   * Give the viewer the head from loadFace() (or null). Its pictures decode in the background; until they are on the GPU
+   * a pair of simple lips stands in for it.
+   */
+  setFace(asset) {
+    if (this.faceAsset === asset) return;
+    this.faceRequest += 1;
+    this.faceAsset = asset;
+    this.faceGl?.dispose();
+    this.faceGl = null;
+    closeBitmaps(this.faceBitmaps);
+    this.faceBitmaps = null;
+    this.face = null;
+    if (asset) {
+      try {
+        this.face = new FaceScene(asset, { smooth: !reducedMotion() });
+      } catch (error) {
+        this.faceAsset = null;
+        this.onFaceStatus('error', error);
+        return;
+      }
+      this.face.setInstrument(this.model?.id ?? null);
+      this.face.moveTo(this.mouthPlace, { jump: true });
+      this.face.breathe(AIR[this.breath], { jump: true });
+      this.onFaceStatus('loading');
+      const request = this.faceRequest;
+      decodeFaceTextures(asset).then(bitmaps => {
+        if (this.disposed || request !== this.faceRequest) { closeBitmaps(bitmaps); return; }
+        this.faceBitmaps = bitmaps;
+        this.attachFace();
+        this.redraw();
+      }, error => {
+        if (!this.disposed && request === this.faceRequest) this.onFaceStatus('error', error);
+      });
+    }
+    this.redraw();
+  }
+
+  attachFace() {
+    if (this.lost || !this.face || !this.faceBitmaps || this.faceGl) return;
+    try {
+      this.faceGl = new FaceRenderer(this.gl, this.face);
+      this.faceGl.setTextures(this.faceBitmaps);
+      this.onFaceStatus('ready');
+    } catch (error) {
+      this.faceGl?.dispose();
+      this.faceGl = null;
+      this.onFaceStatus('error', error);
+    }
+  }
+
+  /** Where the lips go: millimetres from the middle of the instrument, or null while no hole is chosen. */
+  get mouthPlace() {
+    return this.position ? this.position.contact[0] / UNIT : null;
+  }
+
+  /** @param {'none'|'blow'|'draw'} breath the cheeks fill a little while blowing and hollow while drawing */
+  setBreath(breath) {
+    const next = Object.hasOwn(AIR, breath) ? breath : 'none';
+    if (next === this.breath) return;
+    this.breath = next;
+    this.face?.breathe(AIR[next]);
+    this.redraw();
+  }
+
+  /** Eyes that never blink look like a doll's. Off with the system setting for less motion, and while the face is not shown as skin. */
+  planBlink(visible) {
+    if (!visible || reducedMotion()) {
+      clearTimeout(this.blinkTimer);
+      this.blinkTimer = null;
+    } else {
+      this.blinkTimer ??= setTimeout(() => {
+        this.blinkTimer = null;
+        this.face?.blink();
+        this.redraw();
+      }, BLINK_PAUSE[0] + Math.random() * BLINK_PAUSE[1]);
+    }
   }
 
   /**
@@ -592,9 +656,9 @@ export class Viewer {
     this.handAsset = asset;
     this.handGl?.dispose();
     this.handGl = null;
-    this.closeHandBitmaps();
+    closeBitmaps(this.handBitmaps);
+    this.handBitmaps = null;
     this.hands = null;
-    this.handClock = null;
     if (asset) {
       try {
         this.hands = new HandScene(asset, { smooth: !reducedMotion() });
@@ -607,10 +671,7 @@ export class Viewer {
       this.onHandsStatus('loading');
       const request = this.handRequest;
       decodeHandTextures(asset).then(bitmaps => {
-        if (this.disposed || request !== this.handRequest) {
-          for (const bitmap of Object.values(bitmaps)) bitmap.close?.();
-          return;
-        }
+        if (this.disposed || request !== this.handRequest) { closeBitmaps(bitmaps); return; }
         this.handBitmaps = bitmaps;
         this.attachHands();
         this.redraw();
@@ -656,15 +717,10 @@ export class Viewer {
     }
   }
 
-  closeHandBitmaps() {
-    for (const bitmap of Object.values(this.handBitmaps ?? {})) bitmap.close?.();
-    this.handBitmaps = null;
-  }
-
-  /** Steps the cup motion and the camera framing. Returns true while either is still moving. */
-  advanceHands(time) {
-    const dt = this.handClock === null ? 0 : Math.max(0, time - this.handClock) / 1000;
-    this.handClock = time;
+  /** Steps the hands, the head and the camera framing. Returns true while any of them is still moving. */
+  advance(time) {
+    const dt = this.clock === null ? 0 : Math.max(0, time - this.clock) / 1000;
+    this.clock = time;
     // The camera makes room as soon as the hands are wanted, so nothing jumps when they have loaded.
     const target = this.handOptions.visible && this.model ? 1 : 0;
     if (this.handFit !== target) {
@@ -673,13 +729,18 @@ export class Viewer {
     }
     let moving = this.handFit !== target;
     if (this.handsShown && this.hands.update(dt)) moving = true;
-    if (!moving) this.handClock = null;
+    if (this.face) {
+      this.face.smooth = !reducedMotion();
+      if (this.face.update(dt)) moving = true;
+    }
+    if (!moving) this.clock = null;
     return moving;
   }
 
   setPosition(position) {
     if (this.position === position) return;
     this.position = position;
+    this.face?.moveTo(this.mouthPlace, { jump: !this.drawn });
     this.redraw();
   }
 
@@ -751,9 +812,9 @@ export class Viewer {
     this.drawFrame = requestAnimationFrame(time => {
       this.drawFrame = null;
       this.advanceMotion(time);
-      const handsMoving = this.advanceHands(time);
+      const moving = this.advance(time);
       this.draw();
-      if (this.motion || handsMoving) this.redraw();
+      if (this.motion || moving) this.redraw();
     });
   }
 
@@ -781,8 +842,6 @@ export class Viewer {
 
     const aspect = w / h;
     const direction = this.preset ? PRESETS[this.preset] : cameraDirection(this.yaw, this.pitch);
-    const contact = this.position?.contact;
-    const offset = contact ?? [0, 0, this.model.geometry.mouthpieceZ + AWAY];
     const eased = this.handFit * this.handFit * (3 - 2 * this.handFit);
     let view = calculateView(direction, aspect, viewBoxes(this.model));
     if (eased > 0) {
@@ -793,46 +852,46 @@ export class Viewer {
       view = { ...view, target, distance, eye: add(target, scale(unit(direction), distance)) };
     }
     const matrices = cameraMatrices(view, aspect);
-    const opacity = faceOpacity(this.transparency);
+    const { mouthpieceZ, width } = this.model.geometry;
 
     gl.useProgram(shader.program);
     gl.uniformMatrix4fv(shader.view, false, matrices.view);
     gl.uniformMatrix4fv(shader.projection, false, matrices.projection);
     gl.uniform3fv(shader.eye, view.eye);
-    gl.uniform1f(shader.headDepth, headDepth(direction, 1 - eased));
     gl.enableVertexAttribArray(shader.position);
     gl.enableVertexAttribArray(shader.normal);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     this.paint(this.instrument, [0, 0, 0], 1);
-    this.paint(this.lips.filter(mesh => mesh.style.kind === KIND.lips), offset, 1);
-    if (this.handsShown) {
-      const { width, mouthpieceZ } = this.model.geometry;
-      if (this.handGl.draw({ ...matrices, eye: view.eye, scale: handScale(width), offset: [0, 0, mouthpieceZ] })) {
-        // Back to the shared program's state for the see-through parts.
-        gl.useProgram(shader.program);
-        gl.enableVertexAttribArray(shader.position);
-        gl.enableVertexAttribArray(shader.normal);
-      }
-    }
-
-    // See-through parts: the side of the lips that rests on the instrument, then the face around it.
-    gl.enable(gl.BLEND);
-    gl.depthMask(false);
-    this.paint(this.lips.filter(mesh => mesh.style.kind === KIND.film), offset, 1);
-    if (opacity > 0 && this.face.length) {
-      // Only the nearest surface of the face counts, so the far ear does not show through the cheek.
-      gl.disable(gl.BLEND);
-      gl.depthMask(true);
-      gl.colorMask(false, false, false, false);
-      this.paint(this.face, offset, 1);
-      gl.colorMask(true, true, true, true);
-      gl.depthFunc(gl.LEQUAL);
+    const head = Boolean(this.faceGl?.ready);
+    if (!head) {
+      // No head yet, or none at all: simple lips mark the place. The side that rests on the instrument is see-through.
+      const offset = this.position?.contact ?? [0, 0, mouthpieceZ + AWAY * UNIT];
+      this.paint(this.lips.filter(mesh => mesh.style.kind === KIND.lips), offset, 1);
       gl.enable(gl.BLEND);
       gl.depthMask(false);
-      this.paint(this.face, offset, opacity);
+      this.paint(this.lips.filter(mesh => mesh.style.kind === KIND.film), offset, 1);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
     }
-    gl.depthMask(true);
-    gl.depthFunc(gl.LESS);
+    const hands = this.handsShown;
+    if (hands) this.handGl.draw({ ...matrices, eye: view.eye, scale: handScale(width), offset: [0, 0, mouthpieceZ] });
+    const look = headLook(this.transparency, unit(direction)[2]);
+    if (head) {
+      const { at, distance } = this.face;
+      this.faceGl.draw({ ...matrices, eye: view.eye, unit: UNIT, look, headDepth: headDepth(direction, 1 - eased),
+        hole: [at * UNIT, this.position?.contact[1] ?? 0, mouthpieceZ + distance * UNIT], balls: this.shadeBalls(hands ? this.hands.balls : [], mouthpieceZ) });
+    }
+    this.planBlink(head && look.solid > 0.5);
+  }
+
+  /** The hands as balls near the face, in scene units. Worked out again only when the hands or the face have moved. */
+  shadeBalls(balls, z) {
+    const key = `${balls.length} ${this.hands?.version} ${this.face.at} ${z}`;
+    if (this.ballKey !== key) {
+      this.ballKey = key;
+      this.balls = nearestBalls(balls, this.face.at).map((n, i) => n * UNIT + (i % 4 === 2 ? z : 0));
+    }
+    return this.balls;
   }
 
   paint(meshes, offset, opacity) {
@@ -866,10 +925,14 @@ export class Viewer {
     }
     this.canvas.classList.remove('is-dragging');
     this.handRequest += 1;
-    this.closeHandBitmaps();
+    this.faceRequest += 1;
+    clearTimeout(this.blinkTimer);
+    closeBitmaps(this.handBitmaps);
+    closeBitmaps(this.faceBitmaps);
+    this.handBitmaps = this.faceBitmaps = null;
     if (!this.lost) {
       this.handGl?.dispose();
-      this.release(this.face);
+      this.faceGl?.dispose();
       this.release(this.lips);
       this.release(this.instrument);
       this.gl.deleteProgram(this.shader.program);

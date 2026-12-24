@@ -3,19 +3,19 @@
   "file": "cup-50.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12906
+  "bytes": 17190
  },
  "drag-right": {
   "file": "drag-right.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13898
+  "bytes": 13488
  },
  "first-screen": {
   "file": "first-screen.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13956,
+  "bytes": 15870,
   "marks": {
    "title": [
     24,
@@ -47,37 +47,37 @@
   "file": "frame-hidden.webp",
   "width": 960,
   "height": 600,
-  "bytes": 9006
+  "bytes": 11990
  },
  "hand-hold": {
   "file": "hand-hold.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12082
+  "bytes": 16010
  },
  "hand-open": {
   "file": "hand-open.webp",
   "width": 960,
   "height": 600,
-  "bytes": 14012
+  "bytes": 17912
  },
  "inst-chromatic": {
   "file": "inst-chromatic.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12904
+  "bytes": 12388
  },
  "inst-diatonic": {
   "file": "inst-diatonic.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11364
+  "bytes": 11014
  },
  "menu-breath": {
   "file": "menu-breath.webp",
   "width": 780,
   "height": 611,
-  "bytes": 20058,
+  "bytes": 20048,
   "marks": {
    "blow": [
     146,
@@ -109,7 +109,7 @@
   "file": "menu-explain.webp",
   "width": 780,
   "height": 680,
-  "bytes": 23870,
+  "bytes": 23738,
   "marks": {
    "position": [
     146,
@@ -135,7 +135,7 @@
   "file": "menu-position.webp",
   "width": 780,
   "height": 562,
-  "bytes": 15928,
+  "bytes": 15848,
   "marks": {
    "value": [
     601,
@@ -154,8 +154,8 @@
  "menu-transparency": {
   "file": "menu-transparency.webp",
   "width": 780,
-  "height": 619,
-  "bytes": 19472,
+  "height": 652,
+  "bytes": 23030,
   "marks": {
    "value": [
     232,
@@ -179,7 +179,7 @@
     146,
     532,
     572,
-    33
+    66
    ]
   }
  },
@@ -187,49 +187,49 @@
   "file": "occlusion-hidden.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13274
+  "bytes": 15672
  },
  "occlusion-hold": {
   "file": "occlusion-hold.webp",
   "width": 960,
   "height": 600,
-  "bytes": 14346
+  "bytes": 15452
  },
  "pos-a": {
   "file": "pos-a.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11158
+  "bytes": 10790
  },
  "pos-d": {
   "file": "pos-d.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11364
+  "bytes": 11014
  },
  "pos-g": {
   "file": "pos-g.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11046
+  "bytes": 10940
  },
  "scene-above": {
   "file": "scene-above.webp",
   "width": 960,
   "height": 600,
-  "bytes": 14212
+  "bytes": 15412
  },
  "scene-below": {
   "file": "scene-below.webp",
   "width": 960,
   "height": 600,
-  "bytes": 14824
+  "bytes": 17752
  },
  "screen-map": {
   "file": "screen-map.webp",
   "width": 1100,
-  "height": 1216,
-  "bytes": 39448,
+  "height": 1219,
+  "bytes": 41234,
   "marks": {
    "header": [
     0,
@@ -259,35 +259,35 @@
     25,
     532,
     1050,
-    97
+    100
    ],
    "hands": [
     25,
-    629,
+    632,
     1050,
     202
    ],
    "views": [
     25,
-    832,
+    834,
     1050,
     66
    ],
    "intro": [
     24,
-    920,
+    922,
     1052,
     101
    ],
    "instruments": [
     24,
-    1042,
+    1045,
     1052,
     72
    ],
    "guide": [
     24,
-    1128,
+    1131,
     1052,
     50
    ]
@@ -296,8 +296,8 @@
  "screen-mobile": {
   "file": "screen-mobile.webp",
   "width": 585,
-  "height": 2079,
-  "bytes": 49860,
+  "height": 2175,
+  "bytes": 51698,
   "marks": {
    "header": [
     0,
@@ -327,35 +327,35 @@
     22,
     754,
     540,
-    146
+    242
    ],
    "hands": [
     22,
-    900,
+    996,
     540,
     435
    ],
    "views": [
     22,
-    1335,
+    1431,
     540,
     153
    ],
    "intro": [
     21,
-    1521,
+    1617,
     543,
     224
    ],
    "instruments": [
     21,
-    1766,
+    1862,
     543,
     182
    ],
    "guide": [
     21,
-    1969,
+    2065,
     543,
     75
    ]
@@ -365,31 +365,31 @@
   "file": "transp-0.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13956
+  "bytes": 15870
  },
  "transp-100": {
   "file": "transp-100.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11714
+  "bytes": 11426
  },
- "transp-35": {
-  "file": "transp-35.webp",
+ "transp-30": {
+  "file": "transp-30.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13224
+  "bytes": 13670
  },
- "transp-70": {
-  "file": "transp-70.webp",
+ "transp-50": {
+  "file": "transp-50.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12498
+  "bytes": 13520
  },
  "ui-fallback": {
   "file": "ui-fallback.webp",
   "width": 720,
   "height": 630,
-  "bytes": 15646,
+  "bytes": 15640,
   "marks": {
    "message": [
     84,
@@ -472,31 +472,37 @@
  "ui-head-slider": {
   "file": "ui-head-slider.webp",
   "width": 728,
-  "height": 198,
-  "bytes": 5426,
+  "height": 326,
+  "bytes": 6744,
   "marks": {
    "label": [
-    38,
+    28,
     28,
     229,
     38
    ],
    "value": [
-    611,
+    621,
     24,
     79,
     46
    ],
+   "looks": [
+    28,
+    86,
+    672,
+    100
+   ],
    "slider": [
-    38,
-    70,
-    652,
-    72
+    28,
+    202,
+    672,
+    68
    ],
    "help": [
-    38,
-    142,
-    652,
+    28,
+    270,
+    672,
     32
    ]
   }
@@ -651,7 +657,7 @@
   "file": "ui-view-bar.webp",
   "width": 728,
   "height": 212,
-  "bytes": 5828,
+  "bytes": 5804,
   "marks": {
    "title": [
     20,
@@ -689,24 +695,24 @@
   "file": "view-back.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11364
+  "bytes": 11014
  },
  "view-front": {
   "file": "view-front.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13274
+  "bytes": 15672
  },
  "view-left": {
   "file": "view-left.webp",
   "width": 960,
   "height": 600,
-  "bytes": 9100
+  "bytes": 11936
  },
  "view-right": {
   "file": "view-right.webp",
   "width": 960,
   "height": 600,
-  "bytes": 9006
+  "bytes": 11990
  }
 }

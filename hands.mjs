@@ -4,7 +4,7 @@
 //
 // Units in the files: millimetres, +X the player's right, +Y up, +Z toward the player, mouthpiece face at z = 0,
 // a 102 × 20 × 27 mm harmonica body at z in [-27, 0].
-import { gunzip, readAsset, unpack } from './packed.mjs';
+import { gunzip, pacer, readAsset, unpack } from './packed.mjs';
 
 /** Metres. Scene units are ~16.06 mm: the app's 6.35-unit harmonica is this 102 mm one. */
 export const HARMONICA_WIDTH = 0.102;
@@ -35,20 +35,6 @@ export const isForearm = (points, v, [wx, wy, wz, dx, dy, dz]) =>
 // ---------------------------------------------------------------------------------------------
 // Loading: everything that does not change while the hands move is worked out once, here
 // ---------------------------------------------------------------------------------------------
-
-/** Lets the page draw and answer in between, when the last pause was a while ago. */
-function pacer(budget = 12) {
-  let last = performance.now();
-  return async () => {
-    if (performance.now() - last < budget) return;
-    await new Promise(resolve => {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = () => { port1.close(); resolve(); };
-      port2.postMessage(0);
-    });
-    last = performance.now();
-  };
-}
 
 /**
  * Phones get the hands with fewer triangles. The single-file build carries one of the two, and uses it everywhere.
@@ -102,7 +88,7 @@ export async function prepareHands({ head, buffers }, images) {
     }
     hands.push({ side, indices, uvs, arms, poses, shade });
   }
-  return { hands, images, steps: keys };
+  return { hands, images, steps: keys, spheres };
 }
 
 function normalsAndTangents(P, tri, uv, map, welded) {
@@ -350,6 +336,14 @@ export class HandScene {
 
   get openness() {
     return this.applied;
+  }
+
+  /** Both hands as balls, [x, y, z, radius] in millimetres, at the present opening. They shade the face. */
+  get balls() {
+    const { left, right } = this.asset.spheres;
+    const x = this.applied * (right.length - 1);
+    const i = Math.min(Math.floor(x), right.length - 2);
+    return [...left, ...right[i].map((ball, k) => ball.map((n, c) => n + (right[i + 1][k][c] - n) * (x - i)))];
   }
 
   configure(options) {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
-  CATEGORIES, HAND_MODES, HAND_SPEED, createStudy, faceOpacity, getHandView, getLearningResult, getPosition,
+  CATEGORIES, HAND_MODES, HAND_SPEED, HEAD_LOOKS, createStudy, getHandView, getLearningResult, getPosition, headLook, headLookName,
   supportsHands, validateModel,
 } from '../domain.mjs';
 
@@ -60,16 +60,32 @@ function modelWithMapping(kind = 'pitches', verificationStatus = 'checked') {
   return { model, positionId, breath: 'blow', mechanismState: {} };
 }
 
-test('T01 · face transparency converts only the requested scalar', () => {
-  assert.equal(faceOpacity(0), 1);
-  assert.equal(faceOpacity(50), 0.5);
-  assert.equal(faceOpacity(100), 0);
-  assert.equal(faceOpacity(-20), 1);
-  assert.equal(faceOpacity(180), 0);
-  for (const input of [NaN, Infinity, 'incorrect', undefined]) {
-    const output = faceOpacity(input);
-    assert.ok(Number.isFinite(output) && output >= 0 && output <= 1);
-  }
+test('T01 · the transparency leads from skin over the outline to nothing, and the lips stay', () => {
+  assert.deepEqual(headLook(0), { solid: 1, outline: 0, lips: 0 });
+  assert.deepEqual(headLook(50), { solid: 0, outline: 1, lips: 1 });
+  assert.deepEqual(headLook(100), { solid: 0, outline: 0, lips: 1 });
+  assert.deepEqual(headLook(-20), headLook(0));
+  assert.deepEqual(headLook(180), headLook(100));
+  for (const input of [NaN, undefined, '50']) assert.deepEqual(headLook(input), headLook(0));
+  let before = headLook(0);
+  for (let percent = 1; percent <= 100; percent += 1) {
+    const look = headLook(percent);
+    assert.ok(Object.values(look).every(share => share >= 0 && share <= 1));
+    assert.ok(look.solid <= before.solid && look.lips >= before.lips, `${percent}%`);
+    assert.ok(look.solid + look.outline + (percent > 60 ? look.lips : 0) > 0.35, `${percent}%: the face is never lost on the way`);
+    before = look;
+  };
+  assert.deepEqual(Object.keys(HEAD_LOOKS).map(name => headLookName(HEAD_LOOKS[name].value)), Object.keys(HEAD_LOOKS));
+  assert.deepEqual([0, 24, 25, 74, 75, 100].map(headLookName), ['real', 'real', 'outline', 'outline', 'hidden', 'hidden']);
+});
+
+test('T01 · from behind the player the skin gives way to the outline by itself, and a chosen look is never undone', () => {
+  for (const behind of [-1, 0, 0.2]) assert.deepEqual(headLook(0, behind), headLook(0), `${behind}`);
+  for (const behind of [0.6, 1]) assert.deepEqual(headLook(0, behind), headLook(50), `${behind}`);
+  assert.deepEqual(headLook(100, 1), headLook(100), 'hidden stays hidden');
+  assert.deepEqual(headLook(80, 1), headLook(80));
+  const turning = Array.from({ length: 41 }, (_, i) => headLook(0, i / 40).solid);
+  assert.ok(turning.every((solid, i) => !i || solid <= turning[i - 1]));
 });
 
 test('T03 · fixture shapes and each category reference have valid identifiers', () => {

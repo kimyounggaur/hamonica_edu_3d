@@ -1,5 +1,5 @@
-import {BREATHS, CATEGORIES, HAND_MODES, createStudy, getHandView, getLearningResult, getPosition, supportsHands, validateModel} from './domain.mjs'
-import {loadFace} from './anatomy.mjs'
+import {BREATHS, CATEGORIES, HAND_MODES, HEAD_LOOKS, createStudy, getHandView, getLearningResult, getPosition, headLookName, supportsHands, validateModel} from './domain.mjs'
+import {loadFace} from './face.mjs'
 import {loadHandAsset} from './hands.mjs'
 import {Viewer} from './scene.mjs'
 
@@ -23,6 +23,7 @@ const resultBody = node('learning-result')
 const learningLive = node('learning-live')
 const manualButton = node('manual-open')
 const stateSummary = node('state-summary')
+const lookButtons = [...document.querySelectorAll('[data-look]')]
 const handButtons = [...document.querySelectorAll('[data-hand]')]
 const handOpenness = node('hand-openness')
 const handSpeed = node('hand-speed')
@@ -74,6 +75,7 @@ function renderScene(state, position) {
     viewer.setPosition(position)
     scenePosition = position
   }
+  viewer.setBreath(state.loadState === 'ready' && position ? state.breath : 'none')
   if (sceneTransparency !== state.transparency) {
     viewer.setTransparency(state.transparency)
     sceneTransparency = state.transparency
@@ -106,6 +108,14 @@ function setViewerAvailability(error = '') {
   if (hadFocus && !viewerFailure) canvas.focus()
 }
 
+/** While there is no head, simple lips stand in for it, and the transparency has nothing to change. */
+function showFaceStatus(status) {
+  if (lifecycle.signal.aborted) return
+  app.dataset.face = status
+  node('head-note').hidden = status !== 'error'
+  for (const control of [slider, headSlider, ...lookButtons]) control.disabled = status === 'error'
+}
+
 function openViewer(retry = false) {
   viewer?.dispose()
   if (retry) {
@@ -131,7 +141,8 @@ function openViewer(retry = false) {
         const state = study.getState()
         renderHands(state)
         renderScene(state, getPosition(state))
-      }
+      },
+      onFaceStatus: showFaceStatus
     })
     if (handAsset) viewer.setHandAsset(handAsset)
     if (face) viewer.setFace(face)
@@ -209,11 +220,13 @@ function render(state) {
     !position ? state.notice || '연주 위치를 먼저 선택하세요.' : '선택한 위치에서 날숨과 들숨을 비교해 보세요.')
 
   slider.value = String(transparency)
-  slider.setAttribute('aria-valuetext', `${transparency}%`)
+  const look = HEAD_LOOKS[headLookName(transparency)].label
+  slider.setAttribute('aria-valuetext', `${transparency}%, ${look}`)
   sliderValue.value = `${transparency}%`
   headSlider.value = String(transparency)
-  headSlider.setAttribute('aria-valuetext', `${transparency}%`)
+  headSlider.setAttribute('aria-valuetext', `${transparency}%, ${look}`)
   headSliderValue.value = `${transparency}%`
+  for (const button of lookButtons) button.setAttribute('aria-pressed', String(HEAD_LOOKS[button.dataset.look].value === transparency))
   setText(node('transparency-menu-value'), `${transparency}%`)
   setText(node('position-menu-value'), ready && position ? position.label.replace('관찰 위치 ', '') : '선택')
   setText(node('breath-menu-value'), ready && position && BREATHS[breath] ? BREATHS[breath].label.split(' · ')[0] : '선택')
@@ -230,7 +243,7 @@ function render(state) {
     resultText = `미검증 · ${position && breath !== 'none' ? resultText : '실제 모델의 규격과 음 배열 확인이 필요합니다.'}`
   }
   setText(resultBody, resultText)
-  setText(stateSummary, `${model?.title ?? '악기 미선택'}. ${ready ? '' : statusText + '. '}${position && ready ? position.label : '위치 미선택'}. ${ready && instruction ? instruction.label : '호흡 미선택'}. 얼굴 투명도 ${transparency}%. ${supportsHands(model) && ready ? `손 동작 ${HAND_MODES[state.handMode].label}. ` : ''}${resultNames[result.kind]}. ${resultText}`)
+  setText(stateSummary, `${model?.title ?? '악기 미선택'}. ${ready ? '' : statusText + '. '}${position && ready ? position.label : '위치 미선택'}. ${ready && instruction ? instruction.label : '호흡 미선택'}. 얼굴 투명도 ${transparency}%, ${look}. ${supportsHands(model) && ready ? `손 동작 ${HAND_MODES[state.handMode].label}. ` : ''}${resultNames[result.kind]}. ${resultText}`)
   if (prior && ready && (prior.breath !== breath || prior.positionId !== state.positionId)) {
     setText(learningLive, `${positionLabel.textContent.replace(/\.$/, '')}. ${instruction?.label ?? '호흡 미선택'}. ${resultText}`)
   }
@@ -257,6 +270,9 @@ listen(modelRetry, 'click', () => study.retry())
 listen(viewerRetry, 'click', () => openViewer(true))
 listen(slider, 'input', () => study.setTransparency(slider.valueAsNumber))
 listen(headSlider, 'input', () => study.setTransparency(headSlider.valueAsNumber))
+for (const button of lookButtons) {
+  listen(button, 'click', () => study.setTransparency(HEAD_LOOKS[button.dataset.look].value))
+}
 for (const button of handButtons) {
   listen(button, 'click', () => study.selectHandMode(button.dataset.hand))
 }
@@ -325,21 +341,16 @@ render(study.getState())
 openViewer()
 study.selectCategory('diatonic')
 
-// 얼굴 윤곽과 손은 첫 화면이 나온 뒤에 불러온다. 단일 HTML에는 두 파일이 페이지 안에 들어 있다.
+// 얼굴과 손은 첫 화면이 나온 뒤에 불러온다. 단일 HTML에는 파일이 페이지 안에 들어 있다.
 const offlineAssets = node('offline-assets')
 const files = offlineAssets ? JSON.parse(offlineAssets.textContent) : null
-loadFace({files, signal: lifecycle.signal}).then(loaded => {
-  face = loaded
-  viewer?.setFace(face)
-  app.dataset.face = 'ready'
-}, () => {
-  if (lifecycle.signal.aborted) return
-  app.dataset.face = 'error'
-  node('head-note').hidden = false
-  slider.disabled = true
-  headSlider.disabled = true
-})
-loadHandAsset({small: window.matchMedia('(max-width: 760px)').matches, files, signal: lifecycle.signal}).then(asset => {
+const small = window.matchMedia('(max-width: 760px)').matches
+loadFace({small, files, signal: lifecycle.signal}).then(asset => {
+  face = asset
+  if (viewer) viewer.setFace(asset)
+  else app.dataset.face = 'ready' // loaded, but there is no 3D scene to show it in
+}, () => showFaceStatus('error'))
+loadHandAsset({small, files, signal: lifecycle.signal}).then(asset => {
   handAsset = asset
   viewer?.setHandAsset(asset)
 }, () => {

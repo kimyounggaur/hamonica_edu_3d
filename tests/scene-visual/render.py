@@ -75,7 +75,7 @@ success = I()
 gl.GetProgramiv(program,0x8B82,C.byref(success))
 assert success.value
 uniforms = {name:gl.GetUniformLocation(program,('u'+name).encode()) for name in
-    ('View','Projection','Eye','Offset','Color','Metal','Opacity','Kind','HeadDepth')}
+    ('View','Projection','Eye','Offset','Color','Metal','Opacity','Kind')}
 position = gl.GetAttribLocation(program,b'aPosition')
 normal = gl.GetAttribLocation(program,b'aNormal')
 for mesh in manifest['meshes']:
@@ -100,7 +100,7 @@ def paint(group, offset, opacity):
         gl.Uniform1f(uniforms['Opacity'],opacity)
         gl.DrawArrays(4,0,mesh['count'])
 
-def render(model, size, view, transparency, alternative=False):
+def render(model, size, view, alternative=False):
     dim = manifest['sizes'][size]
     w,h = dim['w'],dim['h']
     camera = model[size][view]
@@ -117,25 +117,15 @@ def render(model, size, view, transparency, alternative=False):
     gl.UniformMatrix4fv(uniforms['View'],1,0,arr(F,camera['view']))
     gl.UniformMatrix4fv(uniforms['Projection'],1,0,arr(F,camera['projection']))
     gl.Uniform3fv(uniforms['Eye'],1,arr(F,camera['eye']))
-    gl.Uniform1f(uniforms['HeadDepth'],camera['headDepth'])
     gl.EnableVertexAttribArray(position)
     gl.EnableVertexAttribArray(normal)
     gl.BlendFuncSeparate(0x0302,0x0303,1,0x0303)
-    # the same order as Viewer.draw(), without the hands
+    # the same order as Viewer.draw() before the head and the hands have loaded
     paint(model['instrument'],[0,0,0],1)
     paint(model['lips'],offset,1)
     gl.Enable(0x0BE2)
     gl.DepthMask(0)
     paint(model['film'],offset,1)
-    opacity = 1-transparency/100
-    if opacity > 0:
-        gl.ColorMask(0,0,0,0)
-        gl.DepthMask(1)
-        paint(manifest['face'],offset,1)
-        gl.ColorMask(1,1,1,1)
-        gl.DepthMask(0)
-        gl.DepthFunc(0x0203)
-        paint(manifest['face'],offset,opacity)
     gl.DepthMask(1)
     pixels = (B*(w*h*4))()
     gl.ReadPixels(0,0,w,h,0x1908,0x1401,pixels)
@@ -144,27 +134,25 @@ def render(model, size, view, transparency, alternative=False):
 
 out = root/'frames'
 out.mkdir(exist_ok=True)
+views = ('front','back','left','right','free','free-left','free-wide')
+places = ('middle','last')
 for size in manifest['sizes']:
     assert egl.eglMakeCurrent(d,surfaces[size],surfaces[size],context)
     for name, model in manifest['models'].items():
-        for view in ('front','back','left','right','free','free-left'):
-            for transparency in (0,50,100):
-                render(model,size,view,transparency).save(out/f'{size}-{name}-{view}-{transparency:03}.png')
-        render(model,size,'free',60).save(out/f'{size}-{name}-initial-060.png')
-        render(model,size,'free',50,True).save(out/f'{size}-{name}-free-alternate-050.png')
-        render(model,size,'free-wide',0).save(out/f'{size}-{name}-wide-000.png')
+        for view in views:
+            for place in places:
+                render(model,size,view,place == 'last').save(out/f'{size}-{name}-{view}-{place}.png')
 
 for size in manifest['sizes']:
     for name in manifest['models']:
         w,h = 320,190
-        views = ('front','back','left','right','free','free-left')
-        sheet = Image.new('RGB',(w*3,(h+18)*len(views)),(5,10,17))
+        sheet = Image.new('RGB',(w*len(places),(h+18)*len(views)),(5,10,17))
         draw = ImageDraw.Draw(sheet)
         for row, view in enumerate(views):
-            for col, opacity in enumerate((0,50,100)):
-                with Image.open(out/f'{size}-{name}-{view}-{opacity:03}.png') as frame:
+            for col, place in enumerate(places):
+                with Image.open(out/f'{size}-{name}-{view}-{place}.png') as frame:
                     frame.thumbnail((w,h))
                     sheet.paste(frame,(col*w+(w-frame.width)//2,row*(h+18)))
-                draw.text((col*w+8,row*(h+18)+h),f'{view} / {opacity}%',fill=(225,230,240))
+                draw.text((col*w+8,row*(h+18)+h),f'{view} / {place} hole',fill=(225,230,240))
         sheet.save(root/f'{size}-{name}-sheet.jpg', quality=90)
 print(len(list(out.glob('*.png'))), 'frames rendered')
