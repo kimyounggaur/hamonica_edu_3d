@@ -103,9 +103,32 @@ const isPositive = value => Number.isFinite(value) && value > 0
 const isVec3 = value => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)
 const sameVec3 = (value, expected) => isVec3(value) && value.every((component, index) => component === expected[index])
 
-export function faceOpacity(percent) {
-  const value = Number.isFinite(percent) ? percent : 0
-  return 1 - Math.max(0, Math.min(100, value)) / 100
+/** The three looks of the head along the transparency slider. */
+export const HEAD_LOOKS = Object.freeze({
+  real: Object.freeze({label:'실사', value:0}),
+  outline: Object.freeze({label:'윤곽', value:50}),
+  hidden: Object.freeze({label:'숨김', value:100}),
+})
+
+const ease = (from, to, value) => {
+  const t = Math.max(0, Math.min(1, (value - from) / (to - from)))
+  return t * t * (3 - 2 * t)
+}
+
+/** Which look a transparency is closest to. @param {number} percent @returns {keyof typeof HEAD_LOOKS} */
+export const headLookName = percent => percent < 25 ? 'real' : percent < 75 ? 'outline' : 'hidden'
+
+/**
+ * How much of each layer of the head is drawn: skin turns into the outline, and the outline disappears. The lips come out
+ * in one plain colour as the skin goes, and stay. From behind the player the skin would stand between the eye and the
+ * mouth, so there it turns into the outline by itself.
+ * @param {number} percent transparency, 0 to 100
+ * @param {number} [behind] how far the eye is behind the player: -1 in front, 0 at the side, 1 right behind
+ */
+export function headLook(percent, behind = -1) {
+  const chosen = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0)) / 100
+  const clear = Math.max(chosen, 0.5 * ease(0.2, 0.6, behind))
+  return {solid: 1 - ease(0.04, 0.48, clear), outline: ease(0.12, 0.5, clear) * (1 - ease(0.74, 0.98, clear)), lips: ease(0.1, 0.5, clear)}
 }
 
 /** @param {unknown} model @param {string} [expectedId] @returns {Model} */

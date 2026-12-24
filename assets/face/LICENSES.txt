@@ -1,14 +1,37 @@
-실제 크기 머리 윤곽 (head.txt)
+얼굴에 쓴 자료와 사용 조건
 
-출처: MHR (Momentum Human Rig), Meta Platforms, Inc. and affiliates
-      https://github.com/facebookresearch/MHR , 커밋 eaa6b64
-라이선스: Apache License 2.0 (아래 전문)
-바꾼 것 (2026-12-23): 저장소에 든 몸 메시(LOD1)에서 머리와 목만 잘라 냈다. 턱을 내리고 입을 열어
-하모니카를 문 모양으로 고쳤다. 눈, 코, 귀의 모양과 크기는 그대로다. 사진이나 색 정보는 없다.
-입술(anatomy.mjs)은 따로 만든 것이다. 만드는 방법은 scripts/make_head.py에 있다.
+- 머리, 목, 어깨의 모양과 표정: Momentum Human Rig (MHR), Meta Platforms, Inc. Apache-2.0. https://github.com/facebookresearch/MHR
+  바꾼 것: 몸 메시(LOD1)에서 가슴 위만 잘라 얼굴형을 고쳤다. 눈꺼풀을 내리고, 표정 재료로 만든 입을 앱의 두 하모니카에
+  눌러 붙여 구멍마다의 입 모양과 불기, 마시기, 눈 깜박임의 차이 값으로 저장했다. 음영은 계산해서 넣었다.
+- 피부색, 거칠기, 머리카락: Microsoft Rocketbox Avatar Library, MIT. https://github.com/microsoft/Microsoft-Rocketbox
+  바꾼 것: 아바타 하나(Sports_Female_01)의 머리 그림을 위 메시의 펼침으로 옮기고 색을 고쳤으며 크기를 줄여 저장했다.
+  묶은 머리는 아바타의 메시를 매끄럽게 나눈 것이다. 피부 잔결(skin-detail)은 계산으로 그렸다.
+- 눈알, 속눈썹, 입술 안쪽 살은 앱이 코드로 그린다. 실제 인물의 얼굴이 아니다.
 
-------------------------------------------------------------------------------
+==================== Microsoft Rocketbox ====================
+MIT License
 
+Copyright (c) 2020 Microsoft
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+==================== MHR ====================
 
                                  Apache License
                            Version 2.0, January 2004

@@ -1,4 +1,4 @@
-// Reads the app's own binary files: the hands and the face. They are gzipped containers stored as base64 text, so that
+// Reads the app's own binary files: the hands and the head. They are gzipped containers stored as base64 text, so that
 // any static host serves them and the single-file build can carry them inside the page.
 
 export function fromBase64(text) {
@@ -31,8 +31,11 @@ export async function gunzip(bytes) {
 /**
  * Container: "HHND", header length, header JSON, then the buffers. Low bytes come first and high bytes after them.
  *  raw   as stored                      tri   vertex numbers, each as the step from the one before
+ *  walk  whole numbers, `of` columns, each as the step from the one before in its column
  *  diff, pos   points in units of `step` mm, each as the step from the one before; right1..right8 also from the key before
  */
+const TYPES = { uint8: Uint8Array, int8: Int8Array, uint16: Uint16Array, int16: Int16Array, float32: Float32Array };
+
 export function unpack(bytes) {
   const damaged = detail => new TypeError(`3D 파일 형식 오류: ${detail}`);
   if (!(bytes instanceof Uint8Array) || bytes.length < 8) throw damaged('크기');
@@ -49,11 +52,13 @@ export function unpack(bytes) {
   }
   const buffers = {};
   let before = null; // the right hand's key before this one, in whole steps
-  for (const [name, { offset, bytes: size, count, how, type }] of Object.entries(head.buffers ?? {})) {
+  for (const [name, { offset, bytes: size, count, how, type, of }] of Object.entries(head.buffers ?? {})) {
     if (origin + offset + size > bytes.length) throw damaged(name);
     const part = bytes.subarray(origin + offset, origin + offset + size);
     if (how === 'raw') {
-      buffers[name] = type === 'uint16' ? new Uint16Array(part.slice().buffer) : part.slice();
+      const Type = TYPES[type];
+      if (!Type || size !== count * Type.BYTES_PER_ELEMENT) throw damaged(name);
+      buffers[name] = new Type(part.slice().buffer);
       continue;
     }
     if (size !== count * 2) throw damaged(name);
@@ -61,6 +66,14 @@ export function unpack(bytes) {
     if (how === 'tri') {
       const out = (buffers[name] = new Uint16Array(count));
       for (let i = 0, sum = 0; i < count; i += 1) out[i] = sum += at(i);
+      continue;
+    }
+    if (how === 'walk') {
+      const Type = TYPES[type];
+      const rows = count / of;
+      if (!Type || Type.BYTES_PER_ELEMENT !== 2 || !Number.isInteger(rows)) throw damaged(name);
+      const out = (buffers[name] = new Type(count)); // the sums wrap around, and so does the array
+      for (let c = 0; c < of; c += 1) for (let i = 0, sum = 0; i < rows; i += 1) out[of * i + c] = sum += at(c * rows + i);
       continue;
     }
     const key = /^right(\d)$/.exec(name);
@@ -78,4 +91,18 @@ export function unpack(bytes) {
     if (key) before = whole;
   }
   return { head, buffers };
+}
+
+/** Lets the page draw and answer in between, when the last pause was a while ago. */
+export function pacer(budget = 12) {
+  let last = performance.now();
+  return async () => {
+    if (performance.now() - last < budget) return;
+    await new Promise(resolve => {
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => { port1.close(); resolve(); };
+      port2.postMessage(0);
+    });
+    last = performance.now();
+  };
 }

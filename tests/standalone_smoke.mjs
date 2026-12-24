@@ -15,15 +15,15 @@ assert.match(html, /<style>[\s\S]+<\/style>/);
 assert.doesNotMatch(html, /<(?:link\b[^>]*rel="stylesheet"|script\b[^>]*src=)/i);
 
 const imports = [...inlineApp[1].matchAll(/\bfrom "(data:text\/javascript;base64,[^"]+)"/g)].map(match => match[1]);
-assert.equal(imports.length, 4, 'standalone app imports four embedded ESM dependencies (domain, anatomy, hands, scene)');
+assert.equal(imports.length, 4, 'standalone app imports four embedded ESM dependencies (domain, face, hands, scene)');
 const modules = await Promise.all(imports.map(specifier => import(specifier)));
 const domain = modules.find(module => typeof module.validateModel === 'function');
 const hands = modules.find(module => typeof module.loadHandAsset === 'function');
-const anatomy = modules.find(module => typeof module.loadFace === 'function');
+const head = modules.find(module => typeof module.loadFace === 'function');
 assert.ok(modules.some(module => typeof module.Viewer === 'function'), 'embedded scene module resolves');
 assert.ok(domain, 'embedded domain module resolves');
 assert.ok(hands, 'embedded hands module resolves');
-assert.ok(anatomy, 'embedded anatomy module resolves');
+assert.ok(head, 'embedded face module resolves');
 
 // The manual is loaded on first use, so it is embedded as import("data:...") and its pictures as one JSON map.
 const manualImport = inlineApp[1].match(/\bimport\("(data:text\/javascript;base64,[^"]+)"\)/);
@@ -57,8 +57,12 @@ for (const small of [false, true]) {
   for (let frame = 0; handScene.update(1 / 60) && frame < 300; frame += 1);
   assert.equal(handScene.openness, 1, 'the embedded hands open the cup');
 }
-const face = await anatomy.loadFace({ files });
-assert.ok(face.indices.length > 30000 && face.vertices.every(Number.isFinite), 'the embedded face unpacks');
+const face = new head.FaceScene(await head.loadFace({ small: true, files }));
+for (const id of ['compact-study', 'slide-study']) {
+  face.setInstrument(id);
+  face.moveTo(20, { jump: true });
+  assert.ok(face.held === 1 && face.positions.every(Number.isFinite), `the embedded face takes up ${id}`);
+}
 
 const models = JSON.parse(inlineModels[1]);
 const study = domain.createStudy({
