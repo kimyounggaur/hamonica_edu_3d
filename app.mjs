@@ -1,7 +1,10 @@
-import {BREATHS, CATEGORIES, HAND_MODES, HEAD_LOOKS, createStudy, getHandView, getLearningResult, getPosition, headLookName, supportsHands, validateModel} from './domain.mjs'
+import {BREATHS, CATEGORIES, GRIPS, HAND_MODES, HEAD_LOOKS, createStudy, getGrip, getHandView, getLearningResult, getPosition, headLookName, supportsHands, validateModel} from './domain.mjs'
 import {loadFace} from './face.mjs'
 import {loadHandAsset} from './hands.mjs'
+import {INSTRUMENTS, loadInstrument} from './instruments.mjs'
+import {LEAD, createPlayer, scaleSteps} from './play.mjs'
 import {Viewer} from './scene.mjs'
+import {Reeds} from './sound.mjs'
 
 const node = id => document.getElementById(id)
 const app = node('app')
@@ -27,11 +30,22 @@ const lookButtons = [...document.querySelectorAll('[data-look]')]
 const handButtons = [...document.querySelectorAll('[data-hand]')]
 const handOpenness = node('hand-openness')
 const handSpeed = node('hand-speed')
+const gripButtons = [...document.querySelectorAll('[data-grip]')]
+const gripGroup = node('hand-grips')
+const slideButton = node('slide-button')
+const playButtons = [...document.querySelectorAll('[data-scale]')]
+const playStop = node('play-stop')
+const playTempo = node('play-tempo')
+const playSound = node('play-sound')
+const playNow = node('play-now')
 const categoryButtons = [...document.querySelectorAll('[data-category]')]
 const presetButtons = [...document.querySelectorAll('[data-view]:is(button)')]
 const breathButtons = {blow: node('breath-blow'), draw: node('breath-draw')}
 const viewNames = {free: '자유 시점', front: '정면', back: '후면', left: '왼쪽', right: '오른쪽'}
 const resultNames = {unknown: '음 정보 · 검증 대기', unsupported: '음 정보 · 지원하지 않음', silent: '음 정보 · 무음', pitches: '검증된 음명과 옥타브'}
+const SOLFEGE = {C: '도', D: '레', E: '미', F: '파', G: '솔', A: '라', B: '시'}
+const pitchName = ({noteName, accidental = '', octave}) => `${SOLFEGE[noteName]}${accidental.replaceAll('#', '♯')}${octave} (${noteName}${accidental}${octave})`
+const resultName = result => result.kind === 'pitches' && result.verificationStatus !== 'checked' ? '계이름 · 강사 확인 전' : resultNames[result.kind]
 
 let viewer = null
 let viewerFailure = false
@@ -40,9 +54,12 @@ let sceneModel = null
 let scenePosition
 let sceneTransparency
 let lastState = null
-let handAsset = null
+const handAssets = new Map() // by grip: undefined not asked, null loading, false failed, else the asset
+const instruments = []
+let handFailed = false // the skin or the GPU program, which all grips share
 let face = null
-let handStatus = 'loading'
+let files = null
+let small = false
 const lifecycle = new AbortController()
 let viewerKeys = new AbortController()
 
@@ -81,7 +98,31 @@ function renderScene(state, position) {
     sceneTransparency = state.transparency
   }
   const hands = getHandView(state)
-  viewer.setHands({...hands, visible: hands.visible && handStatus !== 'error'})
+  const asset = hands.asset && handAssets.get(hands.asset)
+  if (asset) viewer.setHandAsset(asset)
+  viewer.setSlide(state.mechanismState.slide === 'pressed' ? 1 : 0)
+  viewer.setHands({...hands, visible: hands.visible && handStatus(state) !== 'error'})
+}
+
+function handStatus(state) {
+  const name = getGrip(state.model, state.grip)?.asset
+  if (handFailed || handAssets.get(name) === false) return 'error'
+  return handAssets.get(name) ? 'ready' : 'loading'
+}
+
+/** Each grip's hands are fetched when they are first wanted. */
+function wantHands(state) {
+  const name = getGrip(state.model, state.grip)?.asset
+  if (!name || handAssets.has(name)) return
+  handAssets.set(name, null)
+  loadHandAsset({name, small, files, signal: lifecycle.signal}).then(asset => {
+    handAssets.set(name, asset)
+    render(study.getState())
+  }, () => {
+    if (lifecycle.signal.aborted) return
+    handAssets.set(name, false)
+    render(study.getState())
+  })
 }
 
 function updateStageStatus(state) {
@@ -137,14 +178,14 @@ function openViewer(retry = false) {
       onFailure: () => setViewerAvailability('3D 장면에 연결할 수 없습니다.'),
       onRestore: () => setViewerAvailability(),
       onHandsStatus: status => {
-        handStatus = status
+        if (status === 'error') handFailed = true
         const state = study.getState()
         renderHands(state)
         renderScene(state, getPosition(state))
       },
       onFaceStatus: showFaceStatus
     })
-    if (handAsset) viewer.setHandAsset(handAsset)
+    for (const asset of instruments) viewer.setInstrumentAsset(asset)
     if (face) viewer.setFace(face)
     setViewerAvailability()
     const state = study.getState()
@@ -155,26 +196,42 @@ function openViewer(retry = false) {
 }
 
 function renderHands(state) {
-  const {model, handMode, handOpenness: openness, handSpeed: speed, loadState} = state
+  const {model, handMode, handOpenness: openness, handSpeed: speed, loadState, mechanismState} = state
+  const status = handStatus(state)
   const supported = supportsHands(model)
-  const usable = loadState === 'ready' && supported && handStatus !== 'error'
+  const grip = getGrip(model, state.grip)
+  const usable = loadState === 'ready' && supported && status !== 'error'
+  const cup = usable && grip.cup
   for (const button of handButtons) {
-    button.disabled = !usable
-    button.setAttribute('aria-pressed', String(usable && button.dataset.hand === handMode))
+    button.disabled = !(cup || usable && ['hidden', 'hold'].includes(button.dataset.hand))
+    button.setAttribute('aria-pressed', String(!button.disabled && button.dataset.hand === handMode))
   }
-  handOpenness.disabled = !usable || handMode === 'wah' || handMode === 'hidden'
+  handOpenness.disabled = !cup || handMode === 'wah' || handMode === 'hidden'
   handOpenness.value = String(openness)
   handOpenness.setAttribute('aria-valuetext', `${Math.round(openness)}%`)
   setText(node('hand-openness-value'), `${Math.round(openness)}%`)
-  handSpeed.disabled = !usable || handMode !== 'wah'
+  handSpeed.disabled = !cup || handMode !== 'wah'
   handSpeed.value = String(speed)
   setText(node('hand-speed-value'), `${speed.toFixed(1)}배`)
   handSpeed.setAttribute('aria-valuetext', `${speed.toFixed(1)}배`)
-  setText(node('hand-status'), usable ? HAND_MODES[handMode].label : '사용 불가')
-  setText(node('hand-note'), loadState === 'ready' && !supported ? '크로매틱용 손 자세는 아직 없어 손을 숨겼습니다. 다이아토닉이나 블루스에서 볼 수 있어요.' :
-    handStatus === 'error' ? '손 모델을 불러오지 못했습니다. 입술과 취구 관찰은 그대로 쓸 수 있어요.' :
-      handStatus === 'loading' ? '손 모델을 불러오는 중입니다.' :
-        HAND_MODES[handMode].description + (handMode === 'hidden' ? '' : ' 손에 입술이 가려지면 숨김을 눌러 보세요.'))
+
+  const grips = supported ? GRIPS[model.id] : {}
+  gripGroup.hidden = Object.keys(grips).length < 2
+  for (const button of gripButtons) {
+    button.disabled = loadState !== 'ready'
+    button.setAttribute('aria-pressed', String(grips[button.dataset.grip] === grip))
+  }
+  const hasButton = Boolean(model?.mechanisms.some(({id}) => id === 'slide'))
+  const pressed = mechanismState.slide === 'pressed'
+  slideButton.hidden = !hasButton
+  slideButton.disabled = loadState !== 'ready'
+  slideButton.setAttribute('aria-pressed', String(pressed))
+  setText(node('hand-kind'), grip?.label ?? '')
+  setText(node('hand-status'), !usable ? '사용 불가' : grip.button && handMode !== 'hidden' ? (pressed ? '버튼 누름' : '잡기') : HAND_MODES[handMode].label)
+  setText(node('hand-note'), status === 'error' ? '손 모델을 불러오지 못했습니다. 입술과 취구 관찰은 그대로 쓸 수 있어요.' :
+    !supported || status === 'loading' ? '손 모델을 불러오는 중입니다.' :
+      (handMode === 'hidden' ? HAND_MODES.hidden.description : grip.cup && handMode !== 'hold' ? HAND_MODES[handMode].description : grip.note) +
+        (handMode === 'hidden' ? '' : ' 손에 입술이 가려지면 숨김을 눌러 보세요.'))
 }
 
 function render(state) {
@@ -195,8 +252,8 @@ function render(state) {
     idle: '임시 모델 준비 중',
     loading: `${requested?.label ?? '악기'} 불러오는 중`,
     error: `${requested?.label ?? '악기'} · ${state.error} ${state.notice}`,
-    ready: current?.alias ? state.notice || '다이아토닉과 같은 임시 구조' :
-      `${model?.title ?? '악기'} · ${model?.fixture ? '규격 미확정' : model?.key ?? '조성 미정'}`
+    ready: current?.alias ? state.notice || '다이아토닉 10홀을 함께 씁니다.' :
+      `${model?.title ?? '악기'}${model?.verification.noteMapping === 'checked' ? '' : ' · 강사 확인 전'}`
   }[loadState]
   setText(modelStatus, statusText)
   if (loadState !== 'error' && document.activeElement === modelRetry) {
@@ -228,26 +285,35 @@ function render(state) {
   headSliderValue.value = `${transparency}%`
   for (const button of lookButtons) button.setAttribute('aria-pressed', String(HEAD_LOOKS[button.dataset.look].value === transparency))
   setText(node('transparency-menu-value'), `${transparency}%`)
-  setText(node('position-menu-value'), ready && position ? position.label.replace('관찰 위치 ', '') : '선택')
+  setText(node('position-menu-value'), ready && position ? position.label.split(' · ')[0] : '선택')
   setText(node('breath-menu-value'), ready && position && BREATHS[breath] ? BREATHS[breath].label.split(' · ')[0] : '선택')
   setText(positionLabel, !ready ? '모델 준비 후 관찰 가능' : position ?
     `${position.label} · 입술 접촉` : '살펴볼 위치를 선택하세요.')
   const instruction = BREATHS[breath]
   setText(breathExplanation, ready && position && instruction ? instruction.description :
     '입술과 취구가 만나는 곳을 관찰해 보세요.')
-  setText(resultLabel, resultNames[result.kind])
+  setText(resultLabel, resultName(result))
   let resultText = result.kind === 'pitches'
-    ? result.pitches.map(pitch => `${pitch.noteName}${pitch.accidental ?? ''}${pitch.octave}`).join(' · ')
+    ? result.pitches.map(pitchName).join(' · ')
     : result.reason ?? '상세 정보가 없습니다.'
   if (ready && model?.fixture && result.kind === 'unknown') {
     resultText = `미검증 · ${position && breath !== 'none' ? resultText : '실제 모델의 규격과 음 배열 확인이 필요합니다.'}`
   }
   setText(resultBody, resultText)
-  setText(stateSummary, `${model?.title ?? '악기 미선택'}. ${ready ? '' : statusText + '. '}${position && ready ? position.label : '위치 미선택'}. ${ready && instruction ? instruction.label : '호흡 미선택'}. 얼굴 투명도 ${transparency}%, ${look}. ${supportsHands(model) && ready ? `손 동작 ${HAND_MODES[state.handMode].label}. ` : ''}${resultNames[result.kind]}. ${resultText}`)
-  if (prior && ready && (prior.breath !== breath || prior.positionId !== state.positionId)) {
+  setText(stateSummary, `${model?.title ?? '악기 미선택'}. ${ready ? '' : statusText + '. '}${position && ready ? position.label : '위치 미선택'}. ${ready && instruction ? instruction.label : '호흡 미선택'}. 얼굴 투명도 ${transparency}%, ${look}. ${supportsHands(model) && ready ? `손 동작 ${HAND_MODES[state.handMode].label}. ` : ''}${resultName(result)}. ${resultText}`)
+  setText(playNow, ready && result.kind === 'pitches' ? `${resultText} · ${position.label.split(' · ')[0]} · ${instruction.label.split(' · ')[0]}` : '')
+  for (const button of playButtons) {
+    button.hidden = !scaleSteps(model?.id, button.dataset.scale).length
+    button.disabled = !ready
+  }
+  playStop.disabled = !player.playing
+  reeds?.cup(getGrip(model, state.grip)?.cup && state.handMode !== 'hidden' ? state.handOpenness / 100 : 1)
+  // While a run plays, the notes are heard; reading them all out as well would talk over them.
+  if (prior && ready && !player.playing && (prior.breath !== breath || prior.positionId !== state.positionId)) {
     setText(learningLive, `${positionLabel.textContent.replace(/\.$/, '')}. ${instruction?.label ?? '호흡 미선택'}. ${resultText}`)
   }
   updateStageStatus(state)
+  wantHands(state)
   renderHands(state)
   renderScene(state, position)
   lastState = state
@@ -257,14 +323,73 @@ function listen(element, name, handler) {
   element.addEventListener(name, handler, {signal: lifecycle.signal})
 }
 
+let audio = null
+let reeds = null
+const player = createPlayer({
+  show(step, seconds) {
+    if (!study.selectPosition(step.place)) return false
+    if (study.getState().model.mechanisms.length) study.setMechanism('slide', step.slide ? 'pressed' : 'released')
+    study.selectBreath(step.breath)
+    const state = study.getState()
+    const result = getLearningResult(state)
+    if (reeds && playSound.checked && result.kind === 'pitches') {
+      const [{noteName, accidental = '', octave}] = result.pitches
+      const start = audio.currentTime + LEAD
+      reeds.note(state.model.family, `${noteName}${accidental}${octave}`, start, start + seconds - 0.08)
+    }
+    return true
+  },
+  done() {
+    reeds?.hush()
+    study.selectBreath('none')
+    if (study.getState().mechanismState.slide === 'pressed') study.setMechanism('slide', 'released')
+    render(study.getState())
+  },
+})
+/** Sound may only start from something the person did, so it is set up on the first press of a play button. */
+function openSound() {
+  const Context = window.AudioContext ?? window.webkitAudioContext
+  if (!Context) return
+  try {
+    audio ??= new Context()
+    audio.resume()
+    reeds ??= new Reeds(audio)
+  } catch {
+    reeds = null // the run is still shown without sound
+  }
+}
+for (const button of playButtons) {
+  listen(button, 'click', () => {
+    player.stop()
+    if (playSound.checked) openSound()
+    player.start(scaleSteps(study.getState().model?.id, button.dataset.scale), playTempo.valueAsNumber)
+    render(study.getState())
+  })
+}
+listen(playStop, 'click', () => player.stop())
+listen(playTempo, 'input', () => setText(node('play-tempo-value'), `♩ = ${playTempo.value}`))
+listen(playSound, 'change', () => { if (!playSound.checked) reeds?.hush() })
+for (const button of gripButtons) {
+  listen(button, 'click', () => study.selectGrip(button.dataset.grip))
+}
+listen(slideButton, 'click', () => {
+  player.stop()
+  study.setMechanism('slide', study.getState().mechanismState.slide === 'pressed' ? 'released' : 'pressed')
+})
 for (const button of categoryButtons) {
-  listen(button, 'click', () => study.selectCategory(button.dataset.category))
+  listen(button, 'click', () => {
+    player.stop()
+    study.selectCategory(button.dataset.category)
+  })
 }
 for (const button of presetButtons) {
   listen(button, 'click', () => viewer?.setPreset(button.dataset.view))
 }
 for (const [id, button] of Object.entries(breathButtons)) {
-  listen(button, 'click', () => study.selectBreath(id))
+  listen(button, 'click', () => {
+    player.stop()
+    study.selectBreath(id)
+  })
 }
 listen(modelRetry, 'click', () => study.retry())
 listen(viewerRetry, 'click', () => openViewer(true))
@@ -278,7 +403,10 @@ for (const button of handButtons) {
 }
 listen(handOpenness, 'input', () => study.setHandOpenness(handOpenness.valueAsNumber))
 listen(handSpeed, 'input', () => study.setHandSpeed(handSpeed.valueAsNumber))
-listen(positions, 'change', () => study.selectPosition(positions.value || null))
+listen(positions, 'change', () => {
+  player.stop()
+  study.selectPosition(positions.value || null)
+})
 const turns = {ArrowLeft: [-0.16, 0], ArrowRight: [0.16, 0], ArrowUp: [0, 0.14], ArrowDown: [0, -0.14]}
 function turnWithKeys(event) {
   if (event.altKey || event.ctrlKey || event.metaKey || !Object.hasOwn(turns, event.key)) return
@@ -331,30 +459,31 @@ listen(document.querySelector('.brand'), 'click', event => {
 })
 listen(window, 'pagehide', event => {
   if (event.persisted) return
+  player.stop()
+  audio?.close()
   study.dispose()
   viewer?.dispose()
   viewerKeys.abort()
   lifecycle.abort()
 })
 
+const offlineAssets = node('offline-assets')
+files = offlineAssets ? JSON.parse(offlineAssets.textContent) : null
+small = window.matchMedia('(max-width: 760px)').matches
 render(study.getState())
 openViewer()
 study.selectCategory('diatonic')
 
-// 얼굴과 손은 첫 화면이 나온 뒤에 불러온다. 단일 HTML에는 파일이 페이지 안에 들어 있다.
-const offlineAssets = node('offline-assets')
-const files = offlineAssets ? JSON.parse(offlineAssets.textContent) : null
-const small = window.matchMedia('(max-width: 760px)').matches
+// 악기와 얼굴, 손은 첫 화면이 나온 뒤에 불러온다. 단일 HTML에는 파일이 페이지 안에 들어 있다.
+// 손은 잡는 법마다 따로이고, 처음 필요할 때 불러온다.
+for (const id of Object.keys(INSTRUMENTS)) {
+  loadInstrument(id, {files, signal: lifecycle.signal}).then(asset => {
+    instruments.push(asset)
+    viewer?.setInstrumentAsset(asset)
+  }, () => {}) // a simple shape built from the model's numbers stays in its place
+}
 loadFace({small, files, signal: lifecycle.signal}).then(asset => {
   face = asset
   if (viewer) viewer.setFace(asset)
   else app.dataset.face = 'ready' // loaded, but there is no 3D scene to show it in
 }, () => showFaceStatus('error'))
-loadHandAsset({small, files, signal: lifecycle.signal}).then(asset => {
-  handAsset = asset
-  viewer?.setHandAsset(asset)
-}, () => {
-  if (lifecycle.signal.aborted) return
-  handStatus = 'error'
-  render(study.getState())
-})

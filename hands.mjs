@@ -3,11 +3,11 @@
 // touches the DOM or WebGL, so it runs in Node. Drawing lives in hands-gl.mjs.
 //
 // Units in the files: millimetres, +X the player's right, +Y up, +Z toward the player, mouthpiece face at z = 0,
-// a 102 × 20 × 27 mm harmonica body at z in [-27, 0].
+// the body of the instrument in front of z = 0. One file per grip holds the poses; base-*.txt holds what all of them share.
 import { gunzip, pacer, readAsset, unpack } from './packed.mjs';
 
-/** Metres. Scene units are ~16.06 mm: the app's 6.35-unit harmonica is this 102 mm one. */
-export const HARMONICA_WIDTH = 0.102;
+/** Scene units per metre: the instruments are drawn at 6.35 units for 102 mm. */
+export const HAND_SCALE = 6.35 / 0.102;
 export const HAND_MOTIONS = Object.freeze(['hold', 'open', 'wah', 'manual']);
 export const WAH_HZ = 1;
 export const SPEED_RANGE = Object.freeze([0.5, 2]);
@@ -19,15 +19,18 @@ const check = (condition, field) => {
   if (!condition) throw new TypeError(`손 모델 데이터 오류: ${field}`);
 };
 
-/** Scene units per metre. */
-export const handScale = geometryWidth => geometryWidth / HARMONICA_WIDTH;
-
+const box = (lo, hi) => Object.freeze([lo, hi].map(Object.freeze));
 /**
- * Metres: the space both hands take up over the whole range of the cup. It is known before the hands have loaded, so the
- * camera can take its place at once (tests/hands.test.mjs holds it against the real points). The forearms are left out:
- * they run off-screen, and counting them would push the camera away from the hands and the instrument.
+ * Metres: the space both hands of a grip take up. It is known before the hands have loaded, so the camera can take its
+ * place at once (tests/hands.test.mjs holds it against the real points). The forearms are left out: they run off-screen,
+ * and counting them would push the camera away from the hands and the instrument.
  */
-export const HAND_BOX = Object.freeze([[-0.1335, -0.0835, -0.1230], [0.0991, 0.0608, -0.0074]].map(Object.freeze));
+export const HAND_BOXES = Object.freeze({
+  tremolo: box([-0.1660, -0.0800, -0.1236], [0.1187, 0.0788, -0.0085]),
+  'tremolo-end': box([-0.1660, -0.0564, -0.0941], [0.1660, 0.0391, -0.0085]),
+  diatonic: box([-0.1305, -0.0882, -0.1229], [0.0814, 0.0730, -0.0079]),
+  chromatic: box([-0.1486, -0.0906, -0.1139], [0.1674, 0.0459, 0.0099]),
+});
 /** Points more than 6 mm behind the wrist belong to the forearm. arm: wrist point and direction toward the elbow. */
 export const isForearm = (points, v, [wx, wy, wz, dx, dy, dz]) =>
   (points[v] - wx) * dx + (points[v + 1] - wy) * dy + (points[v + 2] - wz) * dz > 6;
@@ -40,13 +43,24 @@ export const isForearm = (points, v, [wx, wy, wz, dx, dy, dz]) =>
  * Phones get the hands with fewer triangles. The single-file build carries one of the two, and uses it everywhere.
  * @param {{small?: boolean, files?: Record<string, string>|null, signal?: AbortSignal}} [options]
  */
-export async function loadHandAsset({ small = false, files, signal } = {}) {
-  const wanted = `hands/hands-${small ? 'light' : 'pc'}.txt`;
-  const path = files && !Object.hasOwn(files, wanted) ? 'hands/hands-pc.txt' : wanted;
-  const [packed, base, normal, orm] = await Promise.all(
-    [path, 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg'].map(name => readAsset(name, { files, signal })));
+export async function loadHandAsset({ name = 'diatonic', small = false, files, signal } = {}) {
+  check(Object.hasOwn(HAND_BOXES, name), '자세 이름');
+  // the single-file build carries one of the two sizes, and uses it everywhere
+  const wanted = small ? 'light' : 'pc';
+  const size = files && !Object.hasOwn(files, `hands/${name}-${wanted}.txt`) ? (small ? 'pc' : 'light') : wanted;
+  const [shared, poses, base, normal, orm] = await Promise.all(
+    [`hands/base-${size}.txt`, `hands/${name}-${size}.txt`, 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg']
+      .map(path => readAsset(path, { files, signal })));
   const image = bytes => ({ mime: 'image/jpeg', bytes });
-  return prepareHands(unpack(await gunzip(packed)), { base: image(base), normal: image(normal), orm: image(orm) });
+  const asset = await prepareHands(joinHands(unpack(await gunzip(shared)), unpack(await gunzip(poses))),
+    { base: image(base), normal: image(normal), orm: image(orm) });
+  return { ...asset, name };
+}
+
+/** What every grip shares and the poses of one grip, as one. */
+export function joinHands(shared, poses) {
+  check(poses.head.verts === shared.head.verts, '같은 손');
+  return { head: { ...shared.head, ...poses.head, kind: 'new' }, buffers: { ...shared.buffers, ...poses.buffers } };
 }
 
 /** Normals, sleeves and soft shade for every stored step. */
@@ -83,7 +97,7 @@ export async function prepareHands({ head, buffers }, images) {
     const shade = [];
     for (let k = 0; k < keys; k += 1) {
       const pose = last(poses, k);
-      shade.push(occlusion(pose.positions, pose.normals, ao0, [...last(own, k), ...last(other, k)]));
+      shade.push(occlusion(pose.positions, pose.normals, ao0, [...last(own, k), ...last(other, k)], head.body));
       await pause();
     }
     hands.push({ side, indices, uvs, arms, poses, shade });
@@ -134,7 +148,7 @@ function normalsAndTangents(P, tri, uv, map, welded) {
 }
 
 /** Share of soft light each point keeps, from the other hand, the instrument and its own fingers. */
-function occlusion(P, N, rest, balls) {
+function occlusion(P, N, rest, balls, body = [[-51, -10, -27], [51, 10, 0]]) {
   const count = P.length / 3;
   const out = new Float32Array(count);
   const n = balls.length;
@@ -153,8 +167,9 @@ function occlusion(P, N, rest, balls) {
       const facing = (nx * dx + ny * dy + nz * dz) / l * 0.72 + 0.28;
       if (facing > 0) keep *= 1 - Math.min((facing < 1 ? facing : 1) * h * h, 0.9);
     }
-    // the instrument is a box of 102 x 20 x 27 mm
-    const dx = Math.max(-51, Math.min(51, x)) - x, dy = Math.max(-10, Math.min(10, y)) - y, dz = Math.max(-27, Math.min(0, z)) - z;
+    // the instrument, as a box
+    const [lo, hi] = body;
+    const dx = Math.max(lo[0], Math.min(hi[0], x)) - x, dy = Math.max(lo[1], Math.min(hi[1], y)) - y, dz = Math.max(lo[2], Math.min(hi[2], z)) - z;
     const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (d > 0.3) keep *= 1 - 0.55 * Math.min(1, Math.max(0, (nx * dx + ny * dy + nz * dz) / d * 0.72 + 0.28)) * (6 / (6 + d)) ** 2;
     out[v] = Math.min(1, keep / Math.max(rest[v] / 255, 0.05)) ** 0.85;

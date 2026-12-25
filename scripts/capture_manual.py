@@ -61,17 +61,18 @@ STAGE_SHOTS = {
     "transp-30": dict(transparency=30),
     "transp-50": dict(transparency=50),
     "transp-100": dict(transparency=100),
-    "pos-a": dict(position="demo-a", **LIPS),
-    "pos-d": dict(position="demo-d", **LIPS),
-    "pos-g": dict(position="demo-g", **LIPS),
+    "pos-a": dict(position="place-1", **LIPS),
+    "pos-d": dict(position="place-4", **LIPS),
+    "pos-g": dict(position="place-10", **LIPS),
     "hand-hold": dict(hand="hold", view="right"),
     "hand-open": dict(hand="open", view="right"),
     "cup-50": dict(hand="manual", openness=50, view="right"),
     "frame-hidden": dict(view="right", hand="hidden"),
     "occlusion-hold": dict(view="front", hand="hold"),
     "occlusion-hidden": dict(view="front", hand="hidden"),
+    "inst-tremolo": dict(category="tremolo", **LIPS),
     "inst-diatonic": dict(category="diatonic", **LIPS),
-    "inst-chromatic": dict(category="chromatic", position="demo-e", **LIPS),
+    "inst-chromatic": dict(category="chromatic", position="place-5", **LIPS),
 }
 
 
@@ -122,7 +123,9 @@ async def apply(page, spec):
     if spec.get("transparency"):
         await set_range(page, "#head-transparency", spec["transparency"])
     hand = spec.get("hand", "hold")
-    if category == "diatonic":  # hand poses exist for the ten-hole grip only; 'hold' is the start state
+    if category != "diatonic" and hand == "hidden":
+        await page.locator('button[data-hand="hidden"]').click()
+    if category == "diatonic":  # the shots of hand poses all use the ten-hole grip; 'hold' is the start state
         if hand == "manual":
             await set_range(page, "#hand-openness", spec.get("openness", 0))
         elif hand != "hold":
@@ -288,7 +291,7 @@ async def capture_ui(browser, wanted, errors, shots):
     if want("ui-hand-control"):
         shots["ui-hand-control"] = await shoot_region(
             page, "ui-hand-control", (await doc_rects(page, {"r": "#hand-control"}))["r"], UI_SCALE,
-            {"heading": ".hand-control-heading", "modes": ".hand-modes", "openness": ".hand-slider:nth-child(1)",
+            {"heading": ".hand-control-heading", "modes": '.hand-modes[aria-labelledby="hand-heading"]', "openness": ".hand-slider:nth-child(1)",
              "speed": ".hand-slider:nth-child(2)", "note": "#hand-note"}, pad=(2, 2, 2, 2))
     if want("ui-view-bar"):
         await page.locator('button[data-view="back"]').click()
@@ -298,7 +301,7 @@ async def capture_ui(browser, wanted, errors, shots):
             {"title": ".view-bar-title", "front": '.view-bar button[data-view="front"]', "back": '.view-bar button[data-view="back"]',
              "left": '.view-bar button[data-view="left"]', "right": '.view-bar button[data-view="right"]'}, pad=(2, 2, 2, 2))
     instruments = {"group": "#categories", "status": "#model-status", "diatonic": '[data-category="diatonic"]',
-                   "chromatic": '[data-category="chromatic"]', "blues": '[data-category="blues"]'}
+                   "chromatic": '[data-category="chromatic"]', "blues": '[data-category="blues"]', "tremolo": '[data-category="tremolo"]'}
     if want("ui-instruments"):
         shots["ui-instruments"] = await shoot_region(
             page, "ui-instruments", (await doc_rects(page, {"r": ".instrument-strip"}))["r"], UI_SCALE, instruments, pad=(2, 2, 2, 2))
@@ -312,7 +315,7 @@ async def capture_ui(browser, wanted, errors, shots):
         await frames(page, 2)
         shots["ui-hand-control-chromatic"] = await shoot_region(
             page, "ui-hand-control-chromatic", (await doc_rects(page, {"r": "#hand-control"}))["r"], UI_SCALE,
-            {"modes": ".hand-modes", "note": "#hand-note", "status": "#hand-status"}, pad=(2, 2, 2, 2))
+            {"modes": '.hand-modes[aria-labelledby="hand-heading"]', "slide": "#slide-button", "note": "#hand-note", "status": "#hand-status"}, pad=(2, 2, 2, 2))
     await context.close()
 
 
@@ -320,7 +323,7 @@ async def capture_failures(browser, wanted, errors, shots):
     want = lambda shot_id: not wanted or shot_id in wanted
     if want("ui-model-error"):
         context, page = await new_page(browser, PHONE, UI_SCALE, errors)
-        await page.route("**/models/slide-study.json", lambda route: route.abort())
+        await page.route("**/models/chromatic-12.json", lambda route: route.abort())
         await page.goto(APP_URL, wait_until="domcontentloaded")
         await ready(page)
         await page.locator('[data-category="chromatic"]').click()
@@ -344,7 +347,7 @@ async def capture_failures(browser, wanted, errors, shots):
 
 PAGE_BLOCKS = {
     "header": ".topbar", "menus": ".header-menus", "actions": ".header-actions", "stage": "#stage",
-    "headSlider": ".head-transparency-control", "hands": "#hand-control", "views": ".view-bar",
+    "headSlider": ".head-transparency-control", "hands": "#hand-control", "play": "#play-control", "views": ".view-bar",
     "intro": ".intro", "instruments": ".instrument-strip", "guide": "#guide",
 }
 

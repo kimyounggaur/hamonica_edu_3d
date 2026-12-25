@@ -121,9 +121,14 @@
         </div>
         <div class="hand-control" id="hand-control">
           <div class="hand-control-heading">
-            <span id="hand-heading">손 동작 <small>왼손 잡기 · 오른손 컵</small></span>
+            <span id="hand-heading">손 동작 <small id="hand-kind">뒤를 감싸기</small></span>
             <output id="hand-status" for="hand-openness hand-speed">잡기</output>
           </div>
+          <div class="hand-modes hand-grips" id="hand-grips" role="group" aria-label="잡는 법" hidden>
+            <button type="button" data-grip="wrap" aria-pressed="true">뒤를 감싸기</button>
+            <button type="button" data-grip="end" aria-pressed="false">양끝 잡기</button>
+          </div>
+          <button type="button" class="slide-button" id="slide-button" aria-pressed="false" hidden>버튼 누르기 <small>반음 올림</small></button>
           <div class="hand-modes" role="group" aria-labelledby="hand-heading" aria-describedby="hand-note">
             <button type="button" data-hand="hidden" aria-pressed="false">숨김</button>
             <button type="button" data-hand="hold" aria-pressed="true">잡기</button>
@@ -144,6 +149,27 @@
           </div>
           <p id="hand-note" class="field-hint">손 모델을 불러오는 중입니다.</p>
         </div>
+        <div class="hand-control play-control" id="play-control">
+          <div class="hand-control-heading">
+            <span id="play-heading">도레미 연주 <small>도에서 도까지</small></span>
+            <output id="play-now"></output>
+          </div>
+          <div class="hand-modes" role="group" aria-labelledby="play-heading" aria-describedby="play-note">
+            <button type="button" data-scale="up" disabled>올라가기</button>
+            <button type="button" data-scale="down" disabled>내려오기</button>
+            <button type="button" data-scale="chromatic" disabled hidden>반음씩</button>
+            <button type="button" id="play-stop" disabled>멈춤</button>
+          </div>
+          <div class="hand-sliders">
+            <div class="hand-slider">
+              <div class="hand-slider-heading"><label for="play-tempo">빠르기</label><output id="play-tempo-value" for="play-tempo">♩ = 72</output></div>
+              <input type="range" id="play-tempo" min="40" max="120" step="1" value="72">
+              <div class="hand-slider-help"><span>느리게</span><span>빠르게</span></div>
+            </div>
+            <label class="play-sound"><input type="checkbox" id="play-sound" checked> 소리 켜기</label>
+          </div>
+          <p id="play-note" class="field-hint">계이름과 구멍 자리는 C조의 일반 배열이며 강사 확인 전입니다. 소리는 녹음이 아니라 계산으로 만들었습니다.</p>
+        </div>
         <div class="view-bar" id="view-bar">
           <div class="view-bar-title"><svg class="icon" aria-hidden="true"><use href="#icon-view"/></svg><span>관찰 방향<small>연주자 기준 · 임시</small></span></div>
           <div class="presets" role="group" aria-label="관찰 방향">
@@ -163,11 +189,12 @@
         <h1>입술과 취구 살펴보기</h1>
         <p>하모니카를 돌려 입술이 닿는 위치를 보고, 날숨과 들숨의 차이를 익혀요.</p>
       </div>
-      <span class="status-chip"><span></span> 시각·조작 시제품</span>
+      <span class="status-chip"><span></span> 계이름 강사 확인 전</span>
     </header>
     <section class="instrument-strip" aria-labelledby="instrument-heading">
-      <div class="instrument-label"><h2 id="instrument-heading">악기 종류</h2><span>형상 비교</span></div>
+      <div class="instrument-label"><h2 id="instrument-heading">악기 종류</h2><span>실제 크기</span></div>
       <div id="categories" class="categories" role="group" aria-label="악기 종류">
+        <button type="button" data-category="tremolo" aria-pressed="false">트레몰로</button>
         <button type="button" data-category="diatonic" aria-pressed="true">다이아토닉</button>
         <button type="button" data-category="chromatic" aria-pressed="false">크로매틱</button>
         <button type="button" data-category="blues" aria-pressed="false">블루스</button>
@@ -184,8 +211,8 @@
       <summary><svg class="icon" aria-hidden="true"><use href="#icon-info"/></svg>관찰 기준과 자료 안내<svg class="icon chevron" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
       <div class="guide-content">
         <div><h3>임시 방향 기준 · 연주자 기준</h3><p>정면은 연주자의 앞, 후면은 뒤에서 바라봅니다. 왼쪽과 오른쪽은 연주자의 좌우입니다. 자유 회전은 연주 위치를 바꾸지 않습니다.</p></div>
-        <div><h3>접촉 위치와 음 정보</h3><p>화면에서 위치를 고르는 것은 관찰을 위한 조작입니다. 실제로는 취구에 입술을 대고 숨을 내쉬거나 들이마십니다. 예시 취구 배열은 실제 제품의 구멍 번호나 규격을 뜻하지 않습니다.</p></div>
-        <div><h3>참고 자료</h3><p>Drive 자료의 입술 선과 정면·측면 접촉 구도를 참고해 3D 형상을 제작했습니다. 얼굴과 손의 형태는 공개 인체 모델 MHR(Meta, Apache 2.0)을, 피부와 머리카락은 Microsoft Rocketbox(MIT)를 고쳐 만들었습니다. 실제 인물의 얼굴이 아닙니다. 임시 형상이며 실제 조성, 음 배열, 계이름 표기는 검증이 필요합니다.</p></div>
+        <div><h3>접촉 위치와 음 정보</h3><p>화면에서 위치를 고르는 것은 관찰을 위한 조작입니다. 실제로는 취구에 입술을 대고 숨을 내쉬거나 들이마십니다. 구멍 번호는 연주자의 왼쪽부터 셉니다. 트레몰로는 한 칸(구멍 두 개)을 함께 뭅니다. 특정 제품의 치수나 배열과는 다를 수 있습니다.</p></div>
+        <div><h3>참고 자료</h3><p>Drive 자료의 입술 선과 정면·측면 접촉 구도를 참고해 3D 형상을 제작했습니다. 얼굴과 손의 형태는 공개 인체 모델 MHR(Meta, Apache 2.0)을, 피부와 머리카락은 Microsoft Rocketbox(MIT)를 고쳐 만들었습니다. 실제 인물의 얼굴이 아닙니다. 악기의 크기는 판매 중인 제품을 따라 어림했고, 트레몰로의 음은 교재 「초보자를 위한 하모니카」, 다이아토닉과 크로매틱의 음은 공개된 C조 배열을 따랐습니다. 모두 강사 확인 전입니다.</p></div>
       </div>
     </details>
   </main>

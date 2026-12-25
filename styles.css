@@ -116,6 +116,13 @@ h1 { font-size: clamp(27px, 3.45vw, 43px); line-height: 1.18; font-weight: 850; 
 .hand-slider input[type="range"]:disabled { cursor: default; opacity: .45; }
 .hand-slider-help { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 8px; color: var(--muted); font-size: 11px; }
 .hand-control .field-hint { margin-top: 7px; }
+.hand-modes[hidden], .hand-modes button[hidden], .slide-button[hidden] { display: none; }
+.hand-grips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.slide-button { width: 100%; min-height: 44px; margin-top: 8px; border: 1px solid var(--line); border-radius: 9px; color: #404760; background: #fff; font-size: 13px; font-weight: 750; }
+.slide-button small { margin-left: 4px; font-weight: 600; opacity: .75; }
+.slide-button[aria-pressed="true"] { color: #fff; background: var(--violet); border-color: var(--violet); }
+.play-sound { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; font-weight: 700; color: #404760; }
+.play-sound input { width: 18px; height: 18px; accent-color: var(--violet); }
 .view-bar { min-height: 66px; display: flex; align-items: center; gap: 10px 14px; justify-content: space-between; padding: 8px 13px; }
 .view-bar-title { display: flex; align-items: center; gap: 7px; font-size: 13px; color: #414961; font-weight: 750; }
 .view-bar-title .icon { color: var(--violet); }
@@ -174,7 +181,7 @@ select:disabled { color: var(--muted); background: #f4f5fa; }
   .intro p { font-size: 13px; }
   .instrument-strip { gap: 8px; padding: 9px; }
   .instrument-label { width: 100%; display: flex; align-items: baseline; gap: 6px; }
-  .categories { width: 100%; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3px; }
+  .categories { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; }
   .categories button { padding-inline: 4px; }
   .model-wrap { width: 100%; margin: 0; padding-inline: 3px; }
   .guide-content { grid-template-columns: 1fr; }
@@ -319,3 +326,7 @@ kbd { display: inline-block; min-width: 1.8em; padding: 1px 7px; border: 1px sol
   .manual-flash { animation: none; }
 }
 .manual-button[data-failed] { color: #8a1b30; background: #fff0f2; border-color: #e3a1ad; }
+
+#play-now:empty {
+  display: none;
+}

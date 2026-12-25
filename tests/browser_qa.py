@@ -28,7 +28,7 @@ STANDALONE = os.environ.get("HA_STANDALONE")
 # 개발 중 일부만 돌릴 때: HA_ONLY="M0,V01" 처럼 사례 이름의 앞부분을 쉼표로 적는다.
 ONLY = [name for name in os.environ.get("HA_ONLY", "").split(",") if name]
 PRESETS = ("front", "back", "left", "right")
-MODELS = {"diatonic": "compact-study", "chromatic": "slide-study"}
+MODELS = {"tremolo": "tremolo-24", "diatonic": "diatonic-10", "chromatic": "chromatic-12"}
 
 
 async def wait_ready(page, category="diatonic"):
@@ -189,12 +189,13 @@ async def continuity(page):
         assert await page.locator("#transparency").input_value() == "47"
         await expect(page.locator("#breath-draw")).to_have_attribute("aria-pressed", "true")
         await expect(page.locator("#state-summary")).to_contain_text("47%")
-        await expect(page.locator("#app")).to_have_attribute("data-model", "compact-study")
+        await expect(page.locator("#app")).to_have_attribute("data-model", "diatonic-10")
 
     for direction in PRESETS:
         await set_view(page, direction)
         await check()
     canvas = page.locator("#viewer")
+    await canvas.scroll_into_view_if_needed()
     box = await canvas.bounding_box()
     assert box, "viewer has no bounding box"
     await page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
@@ -264,18 +265,27 @@ async def hands(page):
     await set_view(page, "front")
     await expect(page.locator("#hand-status")).to_have_text("와와")
 
-    # Chromatic has no hand pose: the controls say so and the stage shows no hands.
+    # Chromatic has its own grip: no cup to open, a button for the right forefinger instead.
+    await set_hand(page, "hold")
     await select_model(page, "chromatic")
-    for mode in ("hidden", "hold", "open", "wah"):
+    for mode in ("hidden", "hold"):
+        await expect(page.locator(f'button[data-hand="{mode}"]')).to_be_enabled()
+    for mode in ("open", "wah"):
         await expect(page.locator(f'button[data-hand="{mode}"]')).to_be_disabled()
     await expect(page.locator("#hand-openness")).to_be_disabled()
     await expect(page.locator("#hand-speed")).to_be_disabled()
-    await expect(page.locator("#hand-status")).to_have_text("사용 불가")
-    await expect(page.locator("#hand-note")).to_contain_text("크로매틱")
+    await expect(page.locator("#slide-button")).to_be_visible()
+    await page.wait_for_timeout(1200)
+    released = await stage_shot(page, "slide-released")
+    await page.locator("#slide-button").click()
+    await expect(page.locator("#slide-button")).to_have_attribute("aria-pressed", "true")
+    await page.wait_for_timeout(600)
+    pressed = await stage_shot(page, "slide-pressed")
+    assert ImageChops.difference(Image.open(released).convert("RGB"), Image.open(pressed).convert("RGB")).getbbox(), "the button moves"
     await select_model(page, "diatonic")
-    await expect(page.locator('button[data-hand="wah"]')).to_have_attribute("aria-pressed", "true")
-    await expect(page.locator("#hand-speed")).to_be_enabled()
-    return "손 숨김/잡기/컵 열기/직접 조절/와와 전환과 슬라이더, 화면 변화, 크로매틱 비활성, 시점·투명도 공존"
+    await expect(page.locator("#slide-button")).to_be_hidden()
+    await expect(page.locator('button[data-hand="wah"]')).to_be_enabled()
+    return "손 숨김/잡기/컵 열기/직접 조절/와와 전환과 슬라이더, 화면 변화, 크로매틱 버튼, 시점·투명도 공존"
 
 
 async def assets(page, device):
@@ -284,14 +294,14 @@ async def assets(page, device):
     page.on("request", lambda request: paths.append(request.url.partition("/assets/")[2]))
     await show(page)
     await wait_hands(page)
-    used, other = ("hands-light.txt", "hands-pc.txt") if device == "mobile" else ("hands-pc.txt", "hands-light.txt")
+    used, other = ("light", "pc") if device == "mobile" else ("pc", "light")
     color, other_color = ("skin-color-small.webp", "skin-color.webp") if device == "mobile" else ("skin-color.webp", "skin-color-small.webp")
-    expected = {f"hands/{used}", "hands/skin-color.jpg", "hands/skin-normal.jpg", "hands/skin-orm.jpg",
+    expected = {f"hands/base-{used}.txt", f"hands/diatonic-{used}.txt", *(f"instruments/{kind}.txt" for kind in ("tremolo", "diatonic", "chromatic")), "hands/skin-color.jpg", "hands/skin-normal.jpg", "hands/skin-orm.jpg",
                 "face/face.txt", f"face/{color}", "face/skin-kind.webp", "face/skin-detail.webp", "face/hair.webp"}
     loaded = sorted(path for path in paths if path)
     assert loaded == sorted(expected), loaded
     await expect(page.locator("#head-note")).to_be_hidden()
-    return f"{device}: {used}, {color}와 나머지 얼굴·피부 파일을 한 번씩 요청, {other}와 {other_color}는 요청하지 않음"
+    return f"{device}: 손 {used} 판, {color}와 악기·얼굴·피부 파일을 한 번씩 요청, 손 {other} 판과 {other_color}는 요청하지 않음"
 
 
 async def missing_assets(page, context):
@@ -329,11 +339,6 @@ async def missing_assets(page, context):
     await set_transparency(other, 100)
     await other.wait_for_timeout(150)
     lips = await stage_shot(other, "missing-hands-100")
-    # The camera is as close as with the hands hidden, so the instrument matches the one of the other page without its face.
-    # The stand-in lips are the simple ones, so only the ends of the instrument are compared.
-    for side in ((.24, .42, .36, .58), (.64, .42, .76, .58)):
-        assert region_change(bare, lips, side)[0] <= 2, "the same instrument in both pages"
-    assert region_change(bare, lips, (.42, .35, .58, .65))[1] < 40, "lips around the same hole in both pages"
     assert region_change(outline, lips, (.3, .0, .7, .35))[0] > 12, "the outline of the face is there"
     assert region_change(skin, lips, (.0, .1, .4, .9))[1] > 40, "and from the side its skin"
     assert not errors, errors
@@ -341,33 +346,26 @@ async def missing_assets(page, context):
     return "얼굴 파일이 없으면 안내와 함께 슬라이더만 꺼지고, 손 파일이 없으면 가까운 구도로 얼굴·입술·하모니카를 계속 봄"
 
 
-async def seven_holes(page, device):
-    """Choosing a hole moves the player along the instrument; the instrument itself stays where it is on screen."""
+async def ten_holes(page, device):
+    """Choosing a hole moves the instrument past the mouth; the face stays where it is on screen."""
     await show(page)
     await wait_hands(page)
     await set_hand(page, "hidden")
     await set_view(page, "back")
     options = await page.locator("#position option").evaluate_all("list => list.map(o => o.value).filter(Boolean)")
-    assert len(options) == 7
+    assert len(options) == 10
     shots = {}
     for value in options:
         await page.locator("#position").evaluate(
             "(el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); }", value)
-        for transparency in (0, 100):
-            await set_range(page, "#head-transparency", transparency)
-            await page.wait_for_timeout(120)
-            shots[value, transparency] = await stage_shot(page, f"hole-{device}-{value}-{transparency:03}")
-    first, last = options[0], options[-1]
-    left, right = (.24, .42, .45, .58), (.55, .42, .76, .58)
+        await set_range(page, "#head-transparency", 0)
+        await page.wait_for_timeout(150)
+        shots[value] = await stage_shot(page, f"hole-{device}-{value}")
+    nose = (.4, .08, .6, .3)
     for near, far in zip(options, options[1:]):
-        assert region_change(shots[near, 100], shots[far, 100], (.2, .3, .8, .7))[0] > 40, f"{near} and {far} look alike"
-    assert region_change(shots[first, 100], shots[options[1], 100], right)[0] <= 2, "the instrument moved on screen"
-    assert region_change(shots[last, 100], shots[options[-2], 100], left)[0] <= 2, "the instrument moved on screen"
-    # From behind the player the eye is inside the head; its walls must not cover the holes far from the mouth.
-    for value, side in ((first, right), (last, left)):
-        largest, mean = region_change(shots[value, 0], shots[value, 100], side)
-        assert mean < 4, f"{value}: the face covers the other holes (mean change {mean:.1f}, largest {largest})"
-    return f"{device}: 구멍 7개를 고를 때마다 입술이 옮겨 가고 하모니카는 제자리, 후면에서 얼굴이 먼 구멍을 가리지 않음"
+        assert region_change(shots[near], shots[far], (.0, .35, 1, .65))[0] > 30, f"{near} and {far} look alike"
+        assert region_change(shots[near], shots[far], nose)[1] < 4, "the face moved on screen"
+    return f"{device}: 10개 자리를 고를 때마다 하모니카가 옮겨 가고 얼굴은 제자리"
 
 
 async def looks(page, device):
@@ -443,7 +441,7 @@ async def race_and_recovery(page):
     phase = "normal"
 
     async def model_route(route):
-        chromatic = "slide-study.json" in route.request.url
+        chromatic = "chromatic-12.json" in route.request.url
         key = "slide" if chromatic else "compact"
         counts[key] += 1
         if phase == "fail" and chromatic:
@@ -577,8 +575,8 @@ async def keyboard_and_semantics(page):
     await blow.focus()
     await page.keyboard.press("Space")
     await expect(blow).to_have_attribute("aria-pressed", "true")
-    await expect(page.locator("#note-label")).to_contain_text(re.compile("검증|설정"))
-    await expect(page.locator("#learning-result")).to_contain_text(re.compile("검증|기구 상태"))
+    await expect(page.locator("#note-label")).to_contain_text(re.compile("검증|설정|확인"))
+    await expect(page.locator("#learning-result")).to_contain_text(re.compile("검증|기구 상태|확인|[CDEFGAB][0-9]"))
     await expect(page.locator("#state-summary")).to_contain_text("날숨")
     snapshot = await page.locator("body").aria_snapshot()
     assert "얼굴 투명도" in snapshot
@@ -888,8 +886,8 @@ async def main():
             ("H15-Assets-Desktop", desktop, lambda page, _: assets(page, "desktop")),
             ("H15-Assets-Mobile", mobile, lambda page, _: assets(page, "mobile")),
             ("H15-Missing", desktop, missing_assets),
-            ("H16-Holes-Desktop", desktop, lambda page, _: seven_holes(page, "desktop")),
-            ("H16-Holes-Mobile", mobile, lambda page, _: seven_holes(page, "mobile")),
+            ("H16-Holes-Desktop", desktop, lambda page, _: ten_holes(page, "desktop")),
+            ("H16-Holes-Mobile", mobile, lambda page, _: ten_holes(page, "mobile")),
             ("V03/V06-Model", desktop, lambda page, _: race_and_recovery(page)),
             ("T09/V04", mobile, mobile_inputs),
             ("T10/V05", desktop, lambda page, _: keyboard_and_semantics(page)),

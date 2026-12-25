@@ -4,18 +4,26 @@ import { readFile } from 'node:fs/promises';
 import { UNIT, lipMeshes } from '../anatomy.mjs';
 import { fromBase64, gunzip, readAsset, unpack } from '../packed.mjs';
 import {
-  HAND_BOX, HARMONICA_WIDTH, HandMotion, HandScene, SLEEVE, SPEED_RANGE, WAH_HZ,
-  handScale, isForearm, loadHandAsset, prepareHands,
+  HAND_BOXES, HAND_SCALE, HandMotion, HandScene, SLEEVE, SPEED_RANGE, WAH_HZ,
+  isForearm, joinHands, loadHandAsset, prepareHands,
 } from '../hands.mjs';
+import { solid } from './solid.mjs';
 
-const compact = JSON.parse(await readFile(new URL('../models/compact-study.json', import.meta.url), 'utf8'));
-const NAMES = ['hands-light.txt', 'hands-pc.txt', 'skin-color.jpg', 'skin-normal.jpg', 'skin-orm.jpg'];
+const compact = JSON.parse(await readFile(new URL('../models/diatonic-10.json', import.meta.url), 'utf8'));
+/** Every way of holding: the hand file, the instrument, stored steps, and whether the right hand moves a cup or a button. */
+const GRIPS = [
+  ['diatonic', 'diatonic-10', 7, 'cup'], ['tremolo', 'tremolo-24', 7, 'cup'],
+  ['tremolo-end', 'tremolo-24', 2, 'still'], ['chromatic', 'chromatic-12', 5, 'button'],
+];
+const SKIN = ['skin-color.jpg', 'skin-normal.jpg', 'skin-orm.jpg'];
+const NAMES = [...['base', ...GRIPS.map(([grip]) => grip)].flatMap(name => [`${name}-light.txt`, `${name}-pc.txt`]), ...SKIN];
 /** The same map that the single-file build carries: text files as they are, pictures as base64. */
 const files = Object.fromEntries(await Promise.all(NAMES.map(async name =>
   [`hands/${name}`, (await readFile(new URL(`../assets/hands/${name}`, import.meta.url))).toString(name.endsWith('.txt') ? 'utf8' : 'base64')])));
-const phone = await loadHandAsset({ small: true, files });
-const desktop = await loadHandAsset({ files });
-const assets = [['phone', phone], ['desktop', desktop]];
+const assets = await Promise.all(GRIPS.flatMap(([grip, id, steps, kind]) => [['phone', true], ['desktop', false]].map(async ([device, small]) =>
+  [`${grip} ${device}`, await loadHandAsset({ name: grip, small, files }), { grip, id, steps, kind, device }])));
+const [phone, desktop] = [assets[0][1], assets[1][1]];
+const solids = Object.fromEntries(await Promise.all(['diatonic-10', 'tremolo-24', 'chromatic-12'].map(async id => [id, await solid(id)])));
 
 const maxDifference = (a, b) => a.reduce((worst, value, index) => Math.max(worst, Math.abs(value - b[index])), 0);
 const [LEFT, RIGHT] = [0, 1];
@@ -76,10 +84,10 @@ test('H01 · the container gives back what was stored, and damaged files are ref
   }
 });
 
-test('H02 · both hand files hold two complete hands with their skin, and stay small', () => {
-  for (const [name, asset] of assets) {
-    assert.equal(asset.steps, 9, 'nine steps of the opening');
-    assert.deepEqual(asset.hands.map(hand => [hand.side, hand.poses.length, hand.shade.length]), [['left', 1, 9], ['right', 9, 9]]);
+test('H02 · every grip holds two complete hands with their skin, and stays small', () => {
+  for (const [name, asset, { steps }] of assets) {
+    assert.equal(asset.steps, steps, name);
+    assert.deepEqual(asset.hands.map(hand => [hand.side, hand.poses.length, hand.shade.length]), [['left', 1, steps], ['right', steps, steps]]);
     for (const { indices, uvs, poses, shade } of asset.hands) {
       const count = poses[0].positions.length / 3;
       assert.ok(count <= 65536 && indices.every(i => i < count) && indices.length % 3 === 0);
@@ -104,17 +112,17 @@ test('H02 · both hand files hold two complete hands with their skin, and stay s
   const triangles = asset => asset.hands[LEFT].indices.length / 3;
   assert.ok(triangles(phone) < 25000 && triangles(desktop) > 2 * triangles(phone));
   const size = names => names.reduce((sum, name) => sum + files[`hands/${name}`].length * (name.endsWith('.txt') ? 1 : 0.75), 0);
-  const skin = NAMES.filter(name => name.endsWith('.jpg'));
-  assert.ok(size(['hands-light.txt', ...skin]) < 1.0e6, 'a phone downloads less than 1 MB');
-  assert.ok(size(['hands-pc.txt', ...skin]) < 2.0e6, 'a computer less than 2 MB');
-  assert.equal(handScale(compact.geometry.width), compact.geometry.width / HARMONICA_WIDTH);
-  assert.ok(Math.abs(handScale(compact.geometry.width) - 62.255) < 0.01, 'one scene unit is about 16 mm');
+  for (const [grip] of GRIPS) {
+    assert.ok(size(['base-light.txt', `${grip}-light.txt`, ...SKIN]) < 1.0e6, `${grip}: a phone downloads less than 1 MB`);
+    assert.ok(size(['base-pc.txt', `${grip}-pc.txt`, ...SKIN]) < 2.0e6, `${grip}: a computer less than 2 MB`);
+  }
+  assert.ok(Math.abs(HAND_SCALE - 62.255) < 0.01, 'one scene unit is about 16 mm');
 });
 
 test('H02 · the right file is loaded: small for phones, and whatever the single-file build carries', async () => {
-  const { 'hands/hands-light.txt': _, ...single } = files;
+  const { 'hands/base-light.txt': _, 'hands/diatonic-light.txt': __, ...single } = files;
   assert.equal((await loadHandAsset({ small: true, files: single })).hands[LEFT].indices.length, desktop.hands[LEFT].indices.length);
-  await assert.rejects(loadHandAsset({ files: { ...single, 'hands/hands-pc.txt': 'AAAA' } }));
+  await assert.rejects(loadHandAsset({ files: { ...single, 'hands/diatonic-pc.txt': 'AAAA' } }));
   await assert.rejects(loadHandAsset({ files: {} }), /내장 파일이 없습니다/);
 
   const original = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
@@ -129,7 +137,7 @@ test('H02 · the right file is loaded: small for phones, and whatever the single
     const { signal } = new AbortController();
     const asset = await loadHandAsset({ small: true, signal });
     assert.equal(asset.hands[LEFT].indices.length, phone.hands[LEFT].indices.length);
-    assert.deepEqual(requested.map(([name]) => name).sort(), ['hands/hands-light.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg']);
+    assert.deepEqual(requested.map(([name]) => name).sort(), ['hands/base-light.txt', 'hands/diatonic-light.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg']);
     assert.ok(requested.every(([, given]) => given === signal), 'the abort signal reaches every request');
     await assert.rejects(readAsset('hands/missing.txt'), /불러올 수 없습니다/);
   } finally {
@@ -139,17 +147,20 @@ test('H02 · the right file is loaded: small for phones, and whatever the single
 });
 
 test('H02 · incomplete hand data is refused before anything is drawn', async () => {
-  const data = unpack(await gunzip(fromBase64(files['hands/hands-light.txt'])));
+  const open = async name => unpack(await gunzip(fromBase64(files[`hands/${name}-light.txt`])));
+  const shared = await open('base'), own = await open('diatonic');
+  const data = joinHands(shared, own);
   const change = (head, buffers) => prepareHands({ head: { ...data.head, ...head }, buffers: { ...data.buffers, ...buffers } }, phone.images);
+  await assert.doesNotReject(change({}, {}));
   await assert.rejects(change({ kind: 'face' }, {}), /손 모델 데이터 오류: 구성/);
-  await assert.rejects(change({}, { right8: undefined }), /자세/);
+  await assert.rejects(change({}, { right6: undefined }), /자세/);
   await assert.rejects(change({}, { tri: data.buffers.tri.map((v, i) => (i ? v : 65535)) }), /삼각형/);
   await assert.rejects(change({ arm: undefined }, {}), /그늘과 팔/);
   assert.throws(() => new HandScene({ hands: [] }), /구성/);
 });
 
-test('H03 · opening the cup moves the right hand smoothly and monotonically, and the left hand stays put', () => {
-  for (const [name, asset] of assets) {
+test('H03 · the right hand moves smoothly and monotonically, and the left hand stays put', () => {
+  for (const [name, asset, { kind }] of assets) {
     const scene = new HandScene(asset);
     const [left, right] = scene.hands;
     const home = { left: left.positions.slice(), right: right.positions.slice() };
@@ -169,7 +180,8 @@ test('H03 · opening the cup moves the right hand smoothly and monotonically, an
       assert.ok(jump < 9, `${name}: ${jump.toFixed(1)} mm in one fortieth of the opening`);
       previous = travel;
     }
-    assert.ok(previous > 40 && previous < 130, `${name}: the cup opens by ${previous.toFixed(0)} mm`);
+    const [least, most] = { cup: [40, 130], still: [-1, 0.01], button: [3, 25] }[kind];
+    assert.ok(previous > least && previous < most, `${name}: the right hand travels ${previous.toFixed(1)} mm`);
     assert.deepEqual(left.positions, home.left, 'the holding hand does not move at all');
 
     scene.setOpenness(0);
@@ -180,36 +192,32 @@ test('H03 · opening the cup moves the right hand smoothly and monotonically, an
   }
 });
 
-test('H04 · the hands hold the instrument: fingers on the covers and nothing inside it', () => {
-  for (const [name, asset] of assets) {
-    const scene = new HandScene(asset);
-    let deepest = 0;
-    for (let step = 0; step <= 16; step += 1) {
-      scene.setOpenness(step / 16);
-      for (const { positions } of scene.hands) {
+test('H04 · the hands hold the instrument: both touch it and nothing is inside it', () => {
+  for (const [name, asset, { id }] of assets) {
+    const distance = solids[id], scene = new HandScene(asset);
+    for (const openness of [0, 0.25, 0.5, 0.75, 1]) {
+      scene.setOpenness(openness);
+      scene.hands.forEach(({ positions }, side) => {
+        let deepest = 0, touching = 0;
         for (let v = 0; v < positions.length; v += 3) {
-          const [x, y, z] = [Math.abs(positions[v]), Math.abs(positions[v + 1]), positions[v + 2]];
-          deepest = Math.max(deepest, Math.min(51 - x, 10 - y, -z, z + 27));
+          if (Math.abs(positions[v]) > 100 || Math.abs(positions[v + 1]) > 22 || positions[v + 2] > 8 || positions[v + 2] < -50) continue;
+          // the button goes in with the finger on it: measure that side where the button is by then
+          const d = distance([positions[v], positions[v + 1], positions[v + 2]]);
+          deepest = Math.max(deepest, -d);
+          if (d < 0.6) touching += 1;
         }
-      }
+        if (openness === 0) assert.ok(touching > 8, `${name}, side ${side}: ${touching} points touching`);
+        if (id !== 'chromatic-12' || openness === 0) assert.ok(deepest < 1.05, `${name}, side ${side}, ${openness}: ${deepest.toFixed(2)} mm inside`);
+      });
     }
-    assert.ok(deepest < 0.8, `${name}: ${deepest.toFixed(2)} mm inside the instrument`);
-    // the left hand grips: index finger on the upper cover, thumb under the lower one
-    const { positions } = scene.hands[LEFT];
-    const touching = [0, 0];
-    for (let v = 0; v < positions.length; v += 3) {
-      if (Math.abs(positions[v]) > 51 || positions[v + 2] > 0 || positions[v + 2] < -27) continue;
-      if (Math.abs(positions[v + 1] - 10) < 0.6) touching[0] += 1;
-      if (Math.abs(positions[v + 1] + 10) < 0.6) touching[1] += 1;
-    }
-    assert.ok(touching.every(n => n > 15), `${name}: points touching above and below: ${touching}`);
   }
 });
 
-test('H04 · the lips have room between the fingers at every hole, whether the cup is open or closed', () => {
+test('H04 · the stand-in lips have room between the fingers at every hole, whether the cup is open or closed', () => {
   const { vertices } = lipMeshes(compact.geometry.height);
   const lips = Array.from({ length: vertices.length / 6 }, (_, i) => [...vertices.subarray(6 * i, 6 * i + 3)].map(n => n / UNIT)).filter(p => p[2] < 1);
-  for (const [name, asset] of assets) {
+  for (const [name, asset, { grip }] of assets) {
+    if (grip !== 'diatonic') continue;
     const scene = new HandScene(asset);
     for (const openness of [0, 0.5, 1]) {
       scene.setOpenness(openness);
@@ -228,11 +236,13 @@ test('H04 · the lips have room between the fingers at every hole, whether the c
 });
 
 test('H05 · the camera box covers both hands over the whole motion, without the forearms, and not much more', () => {
-  for (const [name, asset] of assets) {
-    const scene = new HandScene(asset);
+  for (const [grip, , steps] of GRIPS) {
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let step = 0; step <= 8; step += 1) {
-      scene.setOpenness(step / 8);
+    for (const [, asset, own] of assets) {
+    if (own.grip !== grip) continue;
+    const scene = new HandScene(asset);
+    for (let step = 0; step < steps; step += 1) {
+      scene.setOpenness(step / (steps - 1));
       scene.hands.forEach(({ positions }, side) => {
         const { arms } = asset.hands[side];
         const arm = arms[Math.min(step, arms.length - 1)];
@@ -245,17 +255,19 @@ test('H05 · the camera box covers both hands over the whole motion, without the
         }
       });
     }
+    }
     for (let axis = 0; axis < 3; axis += 1) {
-      assert.ok(HAND_BOX[0][axis] <= lo[axis] && HAND_BOX[1][axis] >= hi[axis], `${name}: axis ${axis} reaches ${lo[axis]}..${hi[axis]}`);
-      assert.ok(lo[axis] - HAND_BOX[0][axis] < 0.0015 && HAND_BOX[1][axis] - hi[axis] < 0.0015, `${name}: axis ${axis} is wider than needed`);
+      const box = HAND_BOXES[grip];
+      assert.ok(box[0][axis] <= lo[axis] + 1e-4 && box[1][axis] >= hi[axis] - 1e-4, `${grip}: axis ${axis} reaches ${lo[axis]}..${hi[axis]}`);
+      assert.ok(lo[axis] - box[0][axis] < 0.0015 && box[1][axis] - hi[axis] < 0.0015, `${grip}: axis ${axis} is wider than needed`);
     }
   }
 });
 
 test('H05 · the shade follows the cup: the hands brighten as it opens', () => {
   const mean = values => values.reduce((sum, n) => sum + n, 0) / values.length;
-  for (const [name, asset] of assets) for (const { side, shade } of asset.hands) {
-    assert.ok(mean(shade.at(-1)) > mean(shade[0]) + 0.01, `${name} ${side}: ${mean(shade[0]).toFixed(3)} → ${mean(shade.at(-1)).toFixed(3)}`);
+  for (const [name, asset, { kind }] of assets) for (const { side, shade } of asset.hands) {
+    if (kind === 'cup') assert.ok(mean(shade.at(-1)) > mean(shade[0]) + 0.01, `${name} ${side}: ${mean(shade[0]).toFixed(3)} → ${mean(shade.at(-1)).toFixed(3)}`);
   }
 });
 

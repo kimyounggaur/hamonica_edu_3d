@@ -137,17 +137,14 @@ test('screenshots exist, match their recorded size and keep their marks inside t
 })
 
 test('hole counts in the diagrams come from the real models', async () => {
-  const [compact, slide] = await Promise.all(['compact-study', 'slide-study'].map(async id => JSON.parse(await read(`models/${id}.json`))))
-  assert.equal(compact.holes.length, 7)
-  assert.equal(slide.holes.length, 9)
+  const [tremolo, diatonic, chromatic] = await Promise.all(['tremolo-24', 'diatonic-10', 'chromatic-12'].map(async id => JSON.parse(await read(`models/${id}.json`))))
+  assert.deepEqual([tremolo, diatonic, chromatic].map(model => model.holes.length), [24, 10, 12])
   const compare = FIGURES['instruments-compare']()
-  const rectHoles = compare.match(new RegExp(`<rect[^>]*rx="3"[^>]*fill="${K.navy}"`, 'g')) ?? []
-  const roundHoles = compare.match(new RegExp(`<circle[^>]*fill="${K.navy}"`, 'g')) ?? []
-  assert.equal(rectHoles.length, compact.holes.length * 2, 'diatonic and blues share the 7-hole model')
-  assert.equal(roundHoles.length, slide.holes.length)
-  const letters = [...FIGURES['positions-strip']().matchAll(/>([A-G])<\/text>/g)].map(match => match[1]).sort().join('')
-  assert.equal(letters, compact.holes.map(hole => hole.id.at(-1).toUpperCase()).sort().join(''))
-  assert.ok(compact.defaultPositionId.endsWith('d'), 'the manual says D is selected first')
+  const holes = compare.match(new RegExp(`<rect[^>]*rx="2"[^>]*fill="${K.navy}"`, 'g')) ?? []
+  assert.equal(holes.length, tremolo.holes.length + diatonic.holes.length * 2 + chromatic.holes.length, 'diatonic and blues share the ten-hole model')
+  const numbers = [...FIGURES['positions-strip']().matchAll(/>(\d+)<\/text>/g)].map(match => Number(match[1])).sort((a, b) => a - b)
+  assert.deepEqual(numbers, diatonic.positions.map((_, index) => index + 1))
+  assert.equal(diatonic.defaultPositionId, 'place-4', 'the manual says number 4 is selected first')
 })
 
 test('numbers written in the manual match the app', async () => {

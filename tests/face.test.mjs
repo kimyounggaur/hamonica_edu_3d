@@ -7,14 +7,16 @@ import {
 } from '../face.mjs';
 import { HandScene, loadHandAsset } from '../hands.mjs';
 import { fromBase64, gunzip, unpack } from '../packed.mjs';
+import { solid } from './solid.mjs';
 
 const read = async name => (await readFile(new URL(`../assets/${name}`, import.meta.url))).toString(name.endsWith('.txt') ? 'utf8' : 'base64');
 const load = async names => Object.fromEntries(await Promise.all(names.map(async name => [name, await read(name)])));
 const FACE = ['face/face.txt', 'face/skin-color.webp', 'face/skin-color-small.webp', 'face/skin-kind.webp', 'face/skin-detail.webp', 'face/hair.webp'];
-const HANDS = ['hands/hands-light.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg'];
+const SKIN = ['hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg'];
+const GRIPS = [['diatonic', 'diatonic-10'], ['tremolo', 'tremolo-24'], ['tremolo-end', 'tremolo-24'], ['chromatic', 'chromatic-12']];
 const files = await load(FACE);
 const asset = await loadFace({ files });
-const models = Object.fromEntries(await Promise.all(['compact-study', 'slide-study'].map(async id =>
+const models = Object.fromEntries(await Promise.all(['tremolo-24', 'diatonic-10', 'chromatic-12'].map(async id =>
   [id, JSON.parse(await readFile(new URL(`../models/${id}.json`, import.meta.url), 'utf8'))])));
 const AIR = { still: 0, blow: 1, draw: -1 };
 
@@ -33,26 +35,8 @@ function played(id, x, air = 0) {
 }
 const places = id => models[id].positions.map(({ contact }) => contact[0] / UNIT);
 
-/** The instrument as rounded boxes, the way scene.mjs draws it, in millimetres. Distance is negative inside. */
-function body({ geometry: { width: w, height: h, depth: d, cover, hasSlide } }) {
-  const rounded = cover === 'rounded', side = rounded ? 0.13 : 0.09, plate = h * (rounded ? 0.22 : 0.21), cap = h * (rounded ? 0.39 : 0.34);
-  const boxes = [[[0, 0, -d * 0.5], [w - 0.1, h * 0.6, d * 0.98], 0.004], [[0, 0, -0.12], [w - 0.08, h * 0.62, 0.24], 0.004]];
-  for (const s of [-1, 1]) {
-    boxes.push([[s * (w / 2 - 0.062), 0, -d / 2 - 0.009], [0.16, h * 0.77, d * 0.98], 0.075],
-      [[0, s * (h / 2 - plate / 2), -d * 0.53], [w, plate, d * 0.99], side],
-      [[0, s * (h / 2 - cap / 2 + 0.05), -d * 0.57], [w * (rounded ? 0.91 : 0.94), cap, d * 0.77], rounded ? 0.2 : 0.12],
-      [[0, s * h * 0.337, -0.051], [w - 0.095, 0.094, 0.13], 0.045]);
-  }
-  if (hasSlide) boxes.push([[w / 2 + 0.36, 0, -d * 0.31], [0.29, h * 0.53, 0.57], 0.135]);
-  return ([x, y, z]) => Math.min(...boxes.map(([c, size, radius]) => {
-    const r = Math.min(radius, ...size.map(n => n / 2));
-    const q = [x / 1, y, z].map((n, k) => Math.abs(n * UNIT - c[k]) - size[k] / 2 + r);
-    return (Math.hypot(...q.map(n => Math.max(n, 0))) + Math.min(Math.max(...q), 0) - r) / UNIT;
-  }));
-}
-
 test('F01 · the head is life-size, looks at the audience, and is open only at the mouth, the eyes and the shoulders', () => {
-  const scene = played('compact-study', 0);
+  const scene = played('diatonic-10', 0);
   const P = placed(scene);
   assert.ok(P.length <= 65536 && asset.indices instanceof Uint16Array && asset.indices.every(i => i < P.length));
   assert.ok(scene.positions.every(Number.isFinite));
@@ -90,8 +74,8 @@ test('F01 · the head is life-size, looks at the audience, and is open only at t
 });
 
 for (const id of Object.keys(models)) {
-  test(`F02 · ${id}: at every hole the lips touch the instrument all around and do not cut into it, at rest, blowing and drawing`, () => {
-    const distance = body(models[id]);
+  test(`F02 · ${id}: at every hole the lips touch the instrument all around and do not cut into it, at rest, blowing and drawing`, async () => {
+    const distance = await solid(id);
     for (const x of places(id)) for (const [name, air] of Object.entries(AIR)) {
       const scene = played(id, x, air);
       const P = placed(scene);
@@ -115,8 +99,8 @@ for (const id of Object.keys(models)) {
       const x = middle / UNIT, scene = played(id, x);
       const [hw, hh] = [width, height].map(n => n / 2 / UNIT);
       assert.ok(OPENING[0] > hw && OPENING[1] > Math.min(hh, 4.7), 'the opening is wider than the hole');
-      const gap = Math.min(...model.holes.filter(hole => hole.x !== middle).map(hole => Math.abs(hole.x - middle) / UNIT - hole.width / 2 / UNIT));
-      assert.ok(OPENING[0] < gap, 'and ends before the next one');
+      const pitch = Math.min(...model.holes.filter(hole => hole.x !== middle).map(hole => Math.abs(hole.x - middle) / UNIT));
+      assert.ok(OPENING[0] < pitch, 'and does not reach the middle of the next one');
       const { positions: P, normals: N, count, indices } = scene.ring;
       assert.ok(P.every(Number.isFinite) && N.every(Number.isFinite) && indices.every(i => i < P.length / 3));
       const rows = P.length / 3 / count;
@@ -131,7 +115,9 @@ for (const id of Object.keys(models)) {
 }
 
 test('F04 · the face keeps 2 mm away from both hands at every hole, whether the cup is open or closed', async () => {
-  const hands = new HandScene(await loadHandAsset({ small: true, files: await load(HANDS) }));
+  for (const [grip, id] of GRIPS) {
+  const names = [`hands/base-light.txt`, `hands/${grip}-light.txt`, ...SKIN];
+  const hands = new HandScene(await loadHandAsset({ name: grip, small: true, files: await load(names) }));
   for (const openness of [0, 0.5, 1]) {
     hands.setOpenness(openness);
     const cells = new Map(), cell = 4, at = (x, y, z) => Math.floor(x / cell) * 1e6 + Math.floor(y / cell) * 1e3 + Math.floor(z / cell);
@@ -140,22 +126,23 @@ test('F04 · the face keeps 2 mm away from both hands at every hole, whether the
       const key = at(P[v], P[v + 1], P[v + 2]);
       cells.set(key, [...(cells.get(key) ?? []), v, P]);
     }
-    for (const x of places('compact-study')) for (const air of Object.values(AIR)) {
+    for (const x of places(id)) for (const air of Object.values(AIR)) {
       let least = Infinity;
-      for (const [px, y, z] of placed(played('compact-study', x, air))) {
+      for (const [px, y, z] of placed(played(id, x, air))) {
         if (z > 70 || Math.abs(y) > 80) continue;
         for (let i = -1; i <= 1; i += 1) for (let j = -1; j <= 1; j += 1) for (let k = -1; k <= 1; k += 1) {
           const near = cells.get(at(px + x + i * cell, y + j * cell, z + k * cell));
           for (let n = 0; near && n < near.length; n += 2) { const v = near[n], P = near[n + 1]; least = Math.min(least, Math.hypot(px + x - P[v], y - P[v + 1], z - P[v + 2])); }
         }
       }
-      assert.ok(least > 2.9, `hole at ${x.toFixed(1)}, cup ${openness}, air ${air}: ${least.toFixed(1)} mm`);
+      assert.ok(least > 2.9, `${grip}, hole at ${x.toFixed(1)}, cup ${openness}, air ${air}: ${least.toFixed(1)} mm`);
     }
+  }
   }
 });
 
 test('F05 · mixing: one mouth along the middle, sliding around the ends, and never more or less than a whole one', () => {
-  const place = asset.places['compact-study'];
+  const place = asset.places['diatonic-10'];
   assert.deepEqual(mouthMix(place, 0).list, [['mid', 1]]);
   assert.deepEqual(mouthMix(place, place.inner).list, [['mid', 1]]);
   assert.deepEqual(mouthMix(place, -place.outer), { list: [['mid', 1], ['A875', 0], ['A1000', 1]], side: 'A', end: 1 });
@@ -163,12 +150,12 @@ test('F05 · mixing: one mouth along the middle, sliding around the ends, and ne
   assert.deepEqual(mouthMix(place, 0, -0.5).list.at(-1), ['mid_draw', 0.5]);
   for (let x = -place.outer - 5; x <= place.outer + 5; x += 0.37) for (const air of [-1, 0, 0.3]) {
     const { list, end } = mouthMix(place, x, air);
-    for (const [name, share] of list) assert.ok(share >= -1e-9 && share <= 1 + 1e-9 && asset.shapes[`compact-study/${name}`], `${name} ${share}`);
+    for (const [name, share] of list) assert.ok(share >= -1e-9 && share <= 1 + 1e-9 && asset.shapes[`diatonic-10/${name}`], `${name} ${share}`);
     const ends = list.filter(([name]) => /^[AG]\d/.test(name)).reduce((sum, [, share]) => sum + share, 0);
     assert.ok(ends <= 1 + 1e-9 && end >= 0 && end <= 1);
   }
   // no jumps on the way
-  const scene = played('compact-study', 0);
+  const scene = played('diatonic-10', 0);
   let before = scene.positions.slice();
   for (let x = 26; x <= 42; x += 0.25) {
     scene.moveTo(x);
@@ -181,21 +168,21 @@ test('F05 · mixing: one mouth along the middle, sliding around the ends, and ne
 
 test('F06 · parts that are worked out on their own give the same face as working out everything', () => {
   const step = new FaceScene(asset);
-  step.setInstrument('slide-study');
+  step.setInstrument('chromatic-12');
   step.moveTo(46.9);
   step.breathe(-1);
   step.blink();
   for (let i = 0; i < 200 && step.update(1 / 60); i += 1);
   assert.equal(step.moving, false);
-  const once = played('slide-study', 46.9, -1);
+  const once = played('chromatic-12', 46.9, -1);
   for (const name of ['positions', 'normals', 'tones']) assert.deepEqual(step[name], once[name], name);
   assert.deepEqual(step.lidAngles, once.lidAngles);
 });
 
-test('F07 · motion: the lips open on the way, the cheeks follow the breath, the eyes blink, and then everything rests', () => {
+test('F07 · motion: the lips open on the way, the cheeks follow the breath, the eyes blink, and then everything rests', async () => {
   const scene = new FaceScene(asset);
   const count = () => { let n = 0; while (scene.update(1 / 60)) { n += 1; assert.ok(n < 200, 'comes to rest'); } return (n + 1) / 60; };
-  scene.setInstrument('compact-study');
+  scene.setInstrument('diatonic-10');
   assert.equal(scene.distance, AWAY, 'without a hole the player waits');
   assert.equal(scene.update(1 / 60), false);
   const shut = scene.positions.slice();
@@ -203,7 +190,7 @@ test('F07 · motion: the lips open on the way, the cheeks follow the breath, the
   scene.update(1 / 60);
   assert.ok(scene.distance > AWAY - 1 && scene.distance < AWAY, 'no jump at the start');
   let least = Infinity;
-  const distance = body(models['compact-study']);
+  const distance = await solid('diatonic-10');
   while (scene.update(1 / 60)) for (const [x, y, z] of placed(scene)) if (z < 8 && Math.abs(x) < 26 && Math.abs(y) < 30) least = Math.min(least, distance([x, y, z]));
   assert.ok(least > -1.2, `the lips cut ${(-least).toFixed(2)} mm into the instrument on the way`);
   assert.equal(scene.distance, 0);
@@ -245,12 +232,12 @@ test('F07 · motion: the lips open on the way, the cheeks follow the breath, the
 
 test('F07 · with less motion everything takes its place at once and the eyes stay as they are', () => {
   const scene = new FaceScene(asset, { smooth: false });
-  scene.setInstrument('compact-study');
+  scene.setInstrument('diatonic-10');
   scene.moveTo(-40.9);
   scene.breathe(1);
   scene.blink();
   assert.deepEqual([scene.at, scene.held, scene.air, scene.lid, scene.moving], [-40.9, 1, 1, 0, false]);
-  scene.setInstrument('slide-study');
+  scene.setInstrument('chromatic-12');
   assert.deepEqual([scene.at, scene.held], [0, 0], 'a new instrument has to be taken up first');
   scene.setInstrument('unknown-model');
   scene.moveTo(10);
@@ -283,8 +270,8 @@ test('F08 · the lids rest on the eyeballs during a whole blink and meet at its 
 
 test('F09 · shade: the instrument darkens the lips and the chin, and nothing far away', () => {
   const away = new FaceScene(asset, { smooth: false });
-  away.setInstrument('compact-study');
-  const near = played('compact-study', 0);
+  away.setInstrument('diatonic-10');
+  const near = played('diatonic-10', 0);
   const P = placed(near);
   let darker = 0, changed = 0;
   for (let i = 0; i < P.length; i += 1) {

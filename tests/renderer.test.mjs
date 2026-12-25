@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Viewer } from '../scene.mjs';
 
-const compact = await readFixture('compact-study');
-const slide = await readFixture('slide-study');
+const compact = await readFixture('diatonic-10');
+const slide = await readFixture('chromatic-12');
 const [LIPS, FILM] = [1, 2]; // what the shader is told to draw
 // The head is not loaded here: these tests hold for the instrument and the simple lips that stand in for it.
 // The head itself: face-renderer.test.mjs

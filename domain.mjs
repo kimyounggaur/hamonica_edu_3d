@@ -2,7 +2,7 @@
 
 /** @typedef {'unspecified' | 'provisional' | 'checked' | 'conflict'} VerificationStatus */
 /** @typedef {'none' | 'blow' | 'draw'} Breath */
-/** @typedef {'diatonic' | 'chromatic' | 'blues'} CategoryId */
+/** @typedef {'tremolo' | 'diatonic' | 'chromatic' | 'blues'} CategoryId */
 /** @typedef {[number, number, number]} Vec3 */
 /** @typedef {{noteName:'A'|'B'|'C'|'D'|'E'|'F'|'G', octave:number, accidental?:'#'|'b'|'##'|'bb'}} Pitch */
 /**
@@ -20,7 +20,7 @@
  * @typedef {object} Model
  * @property {string} id
  * @property {string} title
- * @property {'diatonic'|'chromatic'} family
+ * @property {'tremolo'|'diatonic'|'chromatic'} family
  * @property {boolean} fixture
  * @property {string|null} manufacturer
  * @property {string|null} product
@@ -53,14 +53,16 @@
  * @property {number} handOpenness cup opening in percent (0 closed, 100 open); used by hold, open and manual
  * @property {number} handSpeed wah speed, 0.5 to 2 cycles per second
  * @property {Record<string,string>} mechanismState
+ * @property {'wrap'|'end'} grip how the tremolo is held
  * @property {string} notice
  */
 
 /** @type {ReadonlyArray<Category>} */
 export const CATEGORIES = Object.freeze([
-  {id:'diatonic', label:'다이아토닉', modelId:'compact-study', alias:false},
-  {id:'chromatic', label:'크로매틱', modelId:'slide-study', alias:false},
-  {id:'blues', label:'블루스', modelId:'compact-study', alias:true},
+  {id:'tremolo', label:'트레몰로', modelId:'tremolo-24', alias:false},
+  {id:'diatonic', label:'다이아토닉', modelId:'diatonic-10', alias:false},
+  {id:'chromatic', label:'크로매틱', modelId:'chromatic-12', alias:false},
+  {id:'blues', label:'블루스', modelId:'diatonic-10', alias:true},
 ])
 
 export const BREATHS = Object.freeze({
@@ -78,18 +80,37 @@ export const HAND_MODES = Object.freeze({
 })
 export const HAND_SPEED = Object.freeze({min:0.5, max:2, step:0.1, default:1})
 
-/** The hand asset is a ten-hole grip, so only the diatonic model (and its blues alias) shows it. */
-export const supportsHands = model => model?.family === 'diatonic'
+/** How each instrument can be held. asset: the hand file; cup: the right hand opens and closes; button: the value is the slide. */
+export const GRIPS = Object.freeze({
+  'tremolo-24': Object.freeze({
+    wrap: Object.freeze({label:'뒤를 감싸기', asset:'tremolo', cup:true, note:'왼손으로 왼쪽 끝을 잡고 오른손으로 뒤를 감쌉니다. 교재의 글에 있는 잡기입니다.'}),
+    end: Object.freeze({label:'양끝 잡기', asset:'tremolo-end', cup:false, note:'두 손으로 양끝을 잡습니다. 교재 그림 17의 잡기입니다.'}),
+  }),
+  'diatonic-10': Object.freeze({wrap: Object.freeze({label:'뒤를 감싸기', asset:'diatonic', cup:true, note:'왼손으로 잡고 오른손으로 뒤를 막은 기본 자세입니다.'})}),
+  'chromatic-12': Object.freeze({end: Object.freeze({label:'버튼 잡기', asset:'chromatic', cup:false, button:true, note:'왼손으로 잡고 오른손 검지를 버튼에 둡니다. 버튼을 누르면 반음 올라갑니다.'})}),
+})
+export const supportsHands = model => Boolean(model && Object.hasOwn(GRIPS, model.id))
+/** The grip in use: the chosen one if the instrument has it, otherwise its first. */
+export function getGrip(model, grip) {
+  if (!supportsHands(model)) return null
+  const grips = GRIPS[model.id]
+  return Object.hasOwn(grips, grip) ? grips[grip] : Object.values(grips)[0]
+}
 
-/** What the renderer should show, derived from the study state. openness is 0..1. */
-export function getHandView({model, handMode, handOpenness, handSpeed}) {
+/** What the renderer should show, derived from the study state. openness is 0..1; with a button it is how far the button is in. */
+export function getHandView({model, handMode, handOpenness, handSpeed, grip, mechanismState = {}}) {
   const mode = Object.hasOwn(HAND_MODES, handMode) ? handMode : 'hold'
-  return {
-    visible: mode !== 'hidden' && supportsHands(model),
+  const held = getGrip(model, grip)
+  const view = {
+    visible: mode !== 'hidden' && held !== null,
+    asset: held?.asset ?? null,
     mode: mode === 'hidden' ? 'hold' : mode,
     openness: Math.max(0, Math.min(100, Number.isFinite(handOpenness) ? handOpenness : 0)) / 100,
     speed: Math.max(HAND_SPEED.min, Math.min(HAND_SPEED.max, Number.isFinite(handSpeed) ? handSpeed : HAND_SPEED.default)),
   }
+  if (held?.button) return {...view, mode:'manual', openness: mechanismState.slide === 'pressed' ? 1 : 0}
+  if (held && !held.cup) return {...view, mode:'hold', openness:0}
+  return view
 }
 
 const verificationFields = /** @type {const} */ (['geometry','noteMapping','notation','contactModel'])
@@ -137,7 +158,7 @@ export function validateModel(model, expectedId) {
   const candidate = /** @type {Model} */ (model)
   const {id,title,family,fixture,geometry,orientation,verification,verificationEvidence} = candidate
   check(isId(id) && (!expectedId || id === expectedId), '모델 ID')
-  check(isText(title) && ['diatonic','chromatic'].includes(family) && typeof fixture === 'boolean', '모델 정보')
+  check(isText(title) && ['tremolo','diatonic','chromatic'].includes(family) && typeof fixture === 'boolean', '모델 정보')
   check(!modelFamilies.has(id) || modelFamilies.get(id) === family, '모델 종류')
   for (const field of /** @type {const} */ (['manufacturer','product','key','tuning'])) {
     check(candidate[field] === null || isText(candidate[field]), '제품 정보')
@@ -288,10 +309,12 @@ export function getLearningResult(state) {
   if (model.verification.noteMapping === 'conflict' || result.verificationStatus === 'conflict') {
     return pending('음 정보의 출처가 서로 달라 확인이 필요합니다.')
   }
-  if (model.fixture || model.verification.noteMapping !== 'checked' || result.verificationStatus !== 'checked') {
-    return pending('이 위치의 음 정보가 아직 검증되지 않았습니다.')
-  }
-  return result
+  if (model.fixture) return pending('이 위치의 음 정보가 아직 검증되지 않았습니다.')
+  const checked = model.verification.noteMapping === 'checked' && result.verificationStatus === 'checked'
+  // A published layout may be shown before an instructor has checked it, and is then always marked so.
+  const provisional = model.verification.noteMapping === 'provisional' && result.verificationStatus === 'provisional' &&
+    result.evidenceIds.length > 0
+  return checked || provisional ? result : pending('이 위치의 음 정보가 아직 검증되지 않았습니다.')
 }
 
 /** @param {{load?:(modelId:string, options:{signal:AbortSignal})=>Promise<unknown>, onChange?:(state:StudyState)=>void}} [options] */
@@ -300,7 +323,7 @@ export function createStudy({load = loadModel, onChange = () => {}} = {}) {
   let state = Object.freeze({
     categoryId:null, requestedCategoryId:null, model:null, loadState:'idle', error:null,
     positionId:null, breath:'none', transparency:0, handMode:'hold', handOpenness:0, handSpeed:HAND_SPEED.default,
-    mechanismState:Object.freeze({}), notice:'',
+    mechanismState:Object.freeze({}), grip:'wrap', notice:'',
   })
   /** @type {AbortController|null} */
   let pendingRequest = null
@@ -396,6 +419,19 @@ export function createStudy({load = loadModel, onChange = () => {}} = {}) {
     setHandSpeed(speed) {
       if (disposed || !Number.isFinite(speed)) return false
       commit({handSpeed:Math.max(HAND_SPEED.min, Math.min(HAND_SPEED.max, speed))})
+      return true
+    },
+    /** @param {'wrap'|'end'} grip */
+    selectGrip(grip) {
+      if (disposed || state.loadState !== 'ready' || !supportsHands(state.model) || !Object.hasOwn(GRIPS[state.model.id], grip)) return false
+      commit({grip, handMode:state.handMode === 'hidden' ? 'hidden' : 'hold', handOpenness:0})
+      return true
+    },
+    /** @param {string} mechanismId @param {string} value */
+    setMechanism(mechanismId, value) {
+      const mechanism = state.model?.mechanisms.find(item => item.id === mechanismId)
+      if (disposed || state.loadState !== 'ready' || !mechanism?.states.includes(value)) return false
+      commit({mechanismState:Object.freeze({...state.mechanismState, [mechanismId]:value})})
       return true
     },
     dispose() {
