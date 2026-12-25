@@ -6,8 +6,8 @@ import {
   supportsHands, validateModel,
 } from '../domain.mjs';
 
-const compact = await readFixture('compact-study');
-const slide = await readFixture('slide-study');
+const compact = await readFixture('diatonic-10');
+const slide = await readFixture('chromatic-12');
 
 async function readFixture(id) {
   return JSON.parse(await readFile(new URL(`../models/${id}.json`, import.meta.url), 'utf8'));
@@ -275,15 +275,21 @@ test('T08 · data failure keeps state safe, retry restores it, and disposal igno
   assert.equal(changes.length, count);
 });
 
-test('H12 · hands belong to the diatonic grip only, and the view they describe is always valid', () => {
-  assert.equal(supportsHands(compact), true);
-  for (const model of [slide, null, undefined, {}]) assert.equal(supportsHands(model), false);
+test('H12 · every harmonica has its own hands, and the view they describe is always valid', () => {
+  for (const model of [compact, slide, { id: 'tremolo-24' }]) assert.equal(supportsHands(model), true);
+  for (const model of [null, undefined, {}]) assert.equal(supportsHands(model), false);
   const base = { model: compact, handMode: 'hold', handOpenness: 0, handSpeed: 1 };
-  assert.deepEqual(getHandView(base), { visible: true, mode: 'hold', openness: 0, speed: 1 });
-  assert.deepEqual(getHandView({ ...base, handMode: 'wah', handSpeed: 1.5 }), { visible: true, mode: 'wah', openness: 0, speed: 1.5 });
+  assert.deepEqual(getHandView(base), { visible: true, asset: 'diatonic', mode: 'hold', openness: 0, speed: 1 });
+  assert.deepEqual(getHandView({ ...base, handMode: 'wah', handSpeed: 1.5 }), { visible: true, asset: 'diatonic', mode: 'wah', openness: 0, speed: 1.5 });
   assert.equal(getHandView({ ...base, handMode: 'hidden' }).visible, false);
   assert.equal(getHandView({ ...base, handMode: 'hidden' }).mode, 'hold', 'the renderer never sees "hidden" as a motion');
-  for (const model of [slide, null]) assert.equal(getHandView({ ...base, model }).visible, false);
+  assert.equal(getHandView({ ...base, model: null }).visible, false);
+  // the chromatic's right hand presses the button; holding the tremolo at both ends has no cup to open
+  const pressed = state => getHandView({ ...base, handMode: 'wah', model: slide, mechanismState: { slide: state } });
+  assert.deepEqual([pressed('released'), pressed('pressed')].map(v => [v.asset, v.mode, v.openness]), [['chromatic', 'manual', 0], ['chromatic', 'manual', 1]]);
+  const tremolo = grip => getHandView({ ...base, handMode: 'open', handOpenness: 100, model: { id: 'tremolo-24' }, grip });
+  assert.deepEqual([tremolo('wrap'), tremolo('end'), tremolo('bogus')].map(v => [v.asset, v.mode, v.openness]),
+    [['tremolo', 'open', 1], ['tremolo-end', 'hold', 0], ['tremolo', 'open', 1]]);
   assert.equal(getHandView({ ...base, handMode: 'bogus' }).mode, 'hold');
   assert.equal(getHandView({ ...base, handMode: 'manual', handOpenness: 40 }).openness, 0.4);
   assert.equal(getHandView({ ...base, handOpenness: 250 }).openness, 1);
@@ -336,11 +342,12 @@ test('H12 · study state: hold and open set the cup, the slider takes over, and 
   assert.equal(app.getState().handSpeed, 0.5);
   assert.ok(changes.length > count);
 
-  // The hand choice survives switching instruments, but only the diatonic model shows hands.
+  // The hand choice survives switching instruments, and each instrument shows its own hands.
   app.selectHandMode('wah');
   await app.selectCategory('chromatic');
   assert.equal(app.getState().handMode, 'wah');
-  assert.equal(getHandView(app.getState()).visible, false);
+  assert.equal(getHandView(app.getState()).asset, 'chromatic');
+  assert.equal(app.selectGrip('wrap'), false, 'a grip that this instrument does not have is refused');
   await app.selectCategory('blues');
   assert.equal(getHandView(app.getState()).visible, true, 'blues reuses the diatonic body');
   assert.equal(getHandView(app.getState()).mode, 'wah');

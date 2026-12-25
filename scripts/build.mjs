@@ -7,9 +7,10 @@ const read = path => readFile(new URL(path, root), 'utf8')
 const moduleUrl = code => 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 const escapeScript = code => code.replace(/<\/script/gi, '<\\/script')
 
-const [html, css, domain, anatomy, scene, app, packed, hands, handsGl, face, faceGl, modelFiles, manualShots, manualFigures, manualContent, manualViewer, shotFiles] = await Promise.all([
+const [html, css, domain, anatomy, scene, app, packed, hands, handsGl, face, faceGl, instruments, play, sound, modelFiles, manualShots, manualFigures, manualContent, manualViewer, shotFiles] = await Promise.all([
   read('index.html'), read('styles.css'), read('domain.mjs'), read('anatomy.mjs'), read('scene.mjs'), read('app.mjs'),
   read('packed.mjs'), read('hands.mjs'), read('hands-gl.mjs'), read('face.mjs'), read('face-gl.mjs'),
+  read('instruments.mjs'), read('play.mjs'), read('sound.mjs'),
   readdir(new URL('models/', root)),
   read('manual-shots.mjs'), read('manual-figures.mjs'), read('manual-content.mjs'), read('manual.mjs'),
   readdir(new URL('assets/manual/', root))
@@ -35,13 +36,18 @@ const handsUrl = JSON.stringify(moduleUrl(link(hands, {'./packed.mjs': packedUrl
 const handsGlUrl = JSON.stringify(moduleUrl(link(handsGl, {})))
 const faceUrl = JSON.stringify(moduleUrl(link(face, {'./packed.mjs': packedUrl})))
 const faceGlUrl = JSON.stringify(moduleUrl(link(faceGl, {'./face.mjs': faceUrl})))
+const instrumentsUrl = JSON.stringify(moduleUrl(link(instruments, {'./packed.mjs': packedUrl})))
+const playUrl = JSON.stringify(moduleUrl(link(play, {})))
+const soundUrl = JSON.stringify(moduleUrl(link(sound, {})))
 const sceneUrl = JSON.stringify(moduleUrl(link(scene, {
   './domain.mjs': domainUrl, './anatomy.mjs': anatomyUrl, './hands.mjs': handsUrl, './hands-gl.mjs': handsGlUrl,
-  './face.mjs': faceUrl, './face-gl.mjs': faceGlUrl
+  './face.mjs': faceUrl, './face-gl.mjs': faceGlUrl, './instruments.mjs': instrumentsUrl
 })))
 // 손과 얼굴 파일은 경로를 이름으로 하는 base64 지도로 넣는다. 파일이 하나뿐이므로 고운 쪽(PC용)만 담는다.
 const assets = {}
-for (const path of ['hands/hands-pc.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg',
+// 한 파일에는 손 다섯 벌이 다 들어가야 해서, 손은 삼각형이 적은 쪽(휴대폰용)을 담는다.
+for (const path of ['hands/base-light.txt', 'hands/tremolo-light.txt', 'hands/tremolo-end-light.txt', 'hands/diatonic-light.txt', 'hands/chromatic-light.txt',
+  'instruments/tremolo.txt', 'instruments/diatonic.txt', 'instruments/chromatic.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg',
   'face/face.txt', 'face/skin-color.webp', 'face/skin-kind.webp', 'face/skin-detail.webp', 'face/hair.webp']) {
   const bytes = await readFile(new URL('assets/' + path, root))
   assets[path] = path.endsWith('.txt') ? bytes.toString('utf8').replace(/\s+/g, '') : bytes.toString('base64')
@@ -59,7 +65,7 @@ for (const file of shotFiles.filter(name => name.endsWith('.webp')).sort()) {
   if (firstFileOf.has(digest)) shotImages[file] = '=' + firstFileOf.get(digest)
   else { firstFileOf.set(digest, file); shotImages[file] = bytes.toString('base64') }
 }
-const source = link(app, {'./domain.mjs': domainUrl, './face.mjs': faceUrl, './hands.mjs': handsUrl, './scene.mjs': sceneUrl, './manual.mjs': manualUrl})
+const source = link(app, {'./instruments.mjs': instrumentsUrl, './play.mjs': playUrl, './sound.mjs': soundUrl, './domain.mjs': domainUrl, './face.mjs': faceUrl, './hands.mjs': handsUrl, './scene.mjs': sceneUrl, './manual.mjs': manualUrl})
 const portable = html
   .replace('<link rel="stylesheet" href="./styles.css">', () => '<style>\n' + css + '</style>')
   .replace('<script type="module" src="./app.mjs"></script>', () =>

@@ -2,7 +2,8 @@ import { headLook } from './domain.mjs';
 import { FACE_BOX, MOUTH_BOX, UNIT, lipMeshes } from './anatomy.mjs';
 import { AWAY, FaceScene, nearestBalls } from './face.mjs';
 import { FaceRenderer, decodeFaceTextures } from './face-gl.mjs';
-import { HAND_BOX, HandScene, handScale } from './hands.mjs';
+import { HAND_BOXES, HAND_SCALE, HandScene } from './hands.mjs';
+import { SLIDE_TRAVEL } from './instruments.mjs';
 import { HandRenderer, decodeHandTextures } from './hands-gl.mjs';
 
 const PI = Math.PI;
@@ -39,17 +40,22 @@ export function cameraDirection(yaw, pitch) {
 
 /**
  * What the camera has to keep in view: the instrument with the face and both hands, or, with the hands hidden, the mouth
- * at any hole. The boxes do not depend on the chosen hole, so the instrument stays where it is on screen and the player
- * slides along it.
+ * and the instrument. The face stays where it is and the instrument slides along it with both hands, so the boxes are
+ * as wide on one side as on the other, with room for half the way it travels, and do not depend on the chosen hole.
  * @param {{geometry: object, positions: {contact: number[]}[]}} model
+ * @param {keyof typeof HAND_BOXES} [hands] the grip whose hands are in view
  */
-export function viewBoxes({ geometry, positions }, withHands = false) {
-  const { width, mouthpieceZ, hasSlide } = geometry;
-  const at = ([x, y, z], factor = 1, reach = 0) => [x * factor + Math.sign(x) * reach, y * factor, z * factor + mouthpieceZ];
-  const instrument = [[-width / 2 - 0.12, -0.70, -2.1], [width / 2 + (hasSlide ? 0.65 : 0.12), 0.70, 0.25]];
-  if (withHands) return [instrument, FACE_BOX.map(corner => at(corner)), HAND_BOX.map(corner => at(corner, handScale(width)))];
-  const reach = Math.max(0, ...positions.map(({ contact }) => Math.abs(contact[0])));
-  return [instrument, MOUTH_BOX.map(corner => at(corner, 1, reach))];
+export function viewBoxes({ geometry, positions }, hands) {
+  const { width, height, depth, mouthpieceZ, hasSlide } = geometry;
+  const reach = Math.max(0, ...positions.map(({ contact }) => Math.abs(contact[0]))) / 2;
+  const at = ([x, y, z], factor = 1) => [x * factor, y * factor, z * factor + mouthpieceZ];
+  const side = width / 2 + reach + (hasSlide ? 0.65 : 0.12);
+  const half = Math.max(0.70, height / 2 + 0.08);
+  const instrument = [[-side, -half, -Math.max(2.1, depth + 0.3)], [side, half, 0.25]];
+  if (!hands) return [instrument, MOUTH_BOX.map(corner => at(corner))];
+  const [lo, hi] = HAND_BOXES[hands].map(corner => at(corner, HAND_SCALE));
+  const x = Math.max(-lo[0], hi[0]) + reach / 2;
+  return [instrument, FACE_BOX.map(corner => at(corner)), [[-x, lo[1], lo[2]], [x, hi[1], hi[2]]]];
 }
 
 /**
@@ -117,6 +123,7 @@ const styles = {
   gold: material(0xab8d5e, 0.54),
   copper: material(0xb87f4e, 0.55),
   gasket: material(0x39465a, 0.22),
+  comb: material(0x2f5a8a, 0.3),
 };
 /** What the shader draws. 0: the instrument. The lips are the simple ones that stand in while there is no head. */
 const KIND = Object.freeze({ lips: 1, film: 2 });
@@ -447,12 +454,14 @@ export class Viewer {
     this.onHandsStatus = onHandsStatus;
     this.onFaceStatus = onFaceStatus;
     this.model = null;
+    this.instrumentAssets = new Map();
+    this.slide = 0;
     this.handAsset = null;
     this.hands = null;
     this.handGl = null;
     this.handBitmaps = null;
     this.handRequest = 0;
-    this.handOptions = { visible: false, mode: 'hold', speed: 1, openness: 0 };
+    this.handOptions = { visible: false, asset: null, mode: 'hold', speed: 1, openness: 0 };
     this.handFit = 0;
     this.faceAsset = null;
     this.face = null;
@@ -547,13 +556,39 @@ export class Viewer {
     }
   }
 
+  /** @param {Awaited<ReturnType<import('./instruments.mjs').loadInstrument>>} asset */
+  setInstrumentAsset(asset) {
+    this.instrumentAssets.set(asset.id, asset);
+    if (this.model?.id !== asset.id) return;
+    if (!this.lost) this.rebuildModel();
+    this.redraw();
+  }
+
+  /** The real mesh when it has loaded, otherwise a simple one built from the model's numbers. */
+  buildInstrument() {
+    const asset = this.instrumentAssets.get(this.model.id);
+    if (!asset) return upload(this.gl, instrumentMeshes(this.model));
+    const { gl } = this;
+    return asset.parts.map(({ group, style, vertices, indices }) => {
+      const scaled = vertices.slice();
+      for (let i = 0; i < scaled.length; i += 6) for (let k = 0; k < 3; k += 1) scaled[i + k] *= UNIT;
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, scaled, gl.STATIC_DRAW);
+      const index = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, index);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+      return { buffer, index, count: indices.length, style: styles[style] ?? styles.steel, cull: false, slide: group === 'slide' };
+    });
+  }
+
   rebuildModel() {
     this.release(this.instrument);
     this.release(this.lips);
     this.instrument = [];
     this.lips = [];
     if (!this.model) return;
-    this.instrument = upload(this.gl, instrumentMeshes(this.model));
+    this.instrument = this.buildInstrument();
     const { vertices, outer, edge, inner } = lipMeshes(this.model.geometry.height);
     this.lips = uploadShared(this.gl, vertices, [[outer, LIPS.outer], [edge, LIPS.edge], [inner, LIPS.inner]]);
   }
@@ -699,9 +734,17 @@ export class Viewer {
     this.hands.configure({ mode, speed, manual: openness });
   }
 
+  /** @param {number} value 0 out .. 1 pressed: the chromatic's button, for when the hands are not there to move it */
+  setSlide(value) {
+    if (value === this.slide) return;
+    this.slide = value;
+    this.redraw();
+  }
+
   /** True once the hands are requested, the model supports them and their textures are on the GPU. */
   get handsShown() {
-    return Boolean(this.handOptions.visible && this.hands && this.model && this.handGl?.ready);
+    return Boolean(this.handOptions.visible && this.hands && this.model && this.handGl?.ready &&
+      this.handAsset.name === this.handOptions.asset);
   }
 
   attachHands() {
@@ -844,15 +887,15 @@ export class Viewer {
     const direction = this.preset ? PRESETS[this.preset] : cameraDirection(this.yaw, this.pitch);
     const eased = this.handFit * this.handFit * (3 - 2 * this.handFit);
     let view = calculateView(direction, aspect, viewBoxes(this.model));
-    if (eased > 0) {
+    if (eased > 0 && this.handOptions.asset) {
       // Ease the framing out to include the face and both hands, so showing or hiding them never jumps.
-      const wide = calculateView(direction, aspect, viewBoxes(this.model, true));
+      const wide = calculateView(direction, aspect, viewBoxes(this.model, this.handOptions.asset));
       const target = view.target.map((n, i) => n + (wide.target[i] - n) * eased);
       const distance = view.distance + (wide.distance - view.distance) * eased;
       view = { ...view, target, distance, eye: add(target, scale(unit(direction), distance)) };
     }
     const matrices = cameraMatrices(view, aspect);
-    const { mouthpieceZ, width } = this.model.geometry;
+    const { mouthpieceZ } = this.model.geometry;
 
     gl.useProgram(shader.program);
     gl.uniformMatrix4fv(shader.view, false, matrices.view);
@@ -861,8 +904,13 @@ export class Viewer {
     gl.enableVertexAttribArray(shader.position);
     gl.enableVertexAttribArray(shader.normal);
     gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    this.paint(this.instrument, [0, 0, 0], 1);
     const head = Boolean(this.faceGl?.ready);
+    const hands = this.handsShown;
+    // With a head, the face stays in the middle and the instrument slides along it, with both hands.
+    const shift = head ? -this.face.at * UNIT : 0;
+    const slide = hands && this.model.geometry.hasSlide ? this.hands.openness : this.slide;
+    this.paint(this.instrument.filter(mesh => !mesh.slide), [shift, 0, 0], 1);
+    this.paint(this.instrument.filter(mesh => mesh.slide), [shift - slide * SLIDE_TRAVEL * UNIT, 0, 0], 1);
     if (!head) {
       // No head yet, or none at all: simple lips mark the place. The side that rests on the instrument is see-through.
       const offset = this.position?.contact ?? [0, 0, mouthpieceZ + AWAY * UNIT];
@@ -873,13 +921,12 @@ export class Viewer {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
-    const hands = this.handsShown;
-    if (hands) this.handGl.draw({ ...matrices, eye: view.eye, scale: handScale(width), offset: [0, 0, mouthpieceZ] });
+    if (hands) this.handGl.draw({ ...matrices, eye: view.eye, scale: HAND_SCALE, offset: [shift, 0, mouthpieceZ] });
     const look = headLook(this.transparency, unit(direction)[2]);
     if (head) {
-      const { at, distance } = this.face;
+      const { distance } = this.face;
       this.faceGl.draw({ ...matrices, eye: view.eye, unit: UNIT, look, headDepth: headDepth(direction, 1 - eased),
-        hole: [at * UNIT, this.position?.contact[1] ?? 0, mouthpieceZ + distance * UNIT], balls: this.shadeBalls(hands ? this.hands.balls : [], mouthpieceZ) });
+        hole: [0, this.position?.contact[1] ?? 0, mouthpieceZ + distance * UNIT], balls: this.shadeBalls(hands ? this.hands.balls : [], mouthpieceZ) });
     }
     this.planBlink(head && look.solid > 0.5);
   }
@@ -889,7 +936,8 @@ export class Viewer {
     const key = `${balls.length} ${this.hands?.version} ${this.face.at} ${z}`;
     if (this.ballKey !== key) {
       this.ballKey = key;
-      this.balls = nearestBalls(balls, this.face.at).map((n, i) => n * UNIT + (i % 4 === 2 ? z : 0));
+      const near = nearestBalls(balls, this.face.at);
+      this.balls = near.map((n, i) => (i % 4 === 0 && near[i + 3] > 0 ? n - this.face.at : n) * UNIT + (i % 4 === 2 ? z : 0));
     }
     return this.balls;
   }

@@ -6,19 +6,19 @@ export const SHOTS = Object.freeze({
   "file": "cup-50.webp",
   "width": 960,
   "height": 600,
-  "bytes": 17190
+  "bytes": 17206
  },
  "drag-right": {
   "file": "drag-right.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13488
+  "bytes": 13346
  },
  "first-screen": {
   "file": "first-screen.webp",
   "width": 960,
   "height": 600,
-  "bytes": 15870,
+  "bytes": 15058,
   "marks": {
    "title": [
     24,
@@ -50,37 +50,43 @@ export const SHOTS = Object.freeze({
   "file": "frame-hidden.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11990
+  "bytes": 13372
  },
  "hand-hold": {
   "file": "hand-hold.webp",
   "width": 960,
   "height": 600,
-  "bytes": 16010
+  "bytes": 16468
  },
  "hand-open": {
   "file": "hand-open.webp",
   "width": 960,
   "height": 600,
-  "bytes": 17912
+  "bytes": 17792
  },
  "inst-chromatic": {
   "file": "inst-chromatic.webp",
   "width": 960,
   "height": 600,
-  "bytes": 12388
+  "bytes": 11066
  },
  "inst-diatonic": {
   "file": "inst-diatonic.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11014
+  "bytes": 11398
+ },
+ "inst-tremolo": {
+  "file": "inst-tremolo.webp",
+  "width": 960,
+  "height": 600,
+  "bytes": 10534
  },
  "menu-breath": {
   "file": "menu-breath.webp",
   "width": 780,
   "height": 611,
-  "bytes": 20048,
+  "bytes": 20086,
   "marks": {
    "blow": [
     146,
@@ -111,8 +117,8 @@ export const SHOTS = Object.freeze({
  "menu-explain": {
   "file": "menu-explain.webp",
   "width": 780,
-  "height": 680,
-  "bytes": 23738,
+  "height": 644,
+  "bytes": 20592,
   "marks": {
    "position": [
     146,
@@ -130,7 +136,7 @@ export const SHOTS = Object.freeze({
     146,
     472,
     572,
-    154
+    118
    ]
   }
  },
@@ -138,12 +144,12 @@ export const SHOTS = Object.freeze({
   "file": "menu-position.webp",
   "width": 780,
   "height": 562,
-  "bytes": 15848,
+  "bytes": 15852,
   "marks": {
    "value": [
-    601,
+    591,
     155,
-    17,
+    36,
     34
    ],
    "select": [
@@ -158,7 +164,7 @@ export const SHOTS = Object.freeze({
   "file": "menu-transparency.webp",
   "width": 780,
   "height": 652,
-  "bytes": 23030,
+  "bytes": 23162,
   "marks": {
    "value": [
     232,
@@ -190,49 +196,49 @@ export const SHOTS = Object.freeze({
   "file": "occlusion-hidden.webp",
   "width": 960,
   "height": 600,
-  "bytes": 15672
+  "bytes": 14710
  },
  "occlusion-hold": {
   "file": "occlusion-hold.webp",
   "width": 960,
   "height": 600,
-  "bytes": 15452
+  "bytes": 15500
  },
  "pos-a": {
   "file": "pos-a.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10790
+  "bytes": 11378
  },
  "pos-d": {
   "file": "pos-d.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11014
+  "bytes": 11398
  },
  "pos-g": {
   "file": "pos-g.webp",
   "width": 960,
   "height": 600,
-  "bytes": 10940
+  "bytes": 11504
  },
  "scene-above": {
   "file": "scene-above.webp",
   "width": 960,
   "height": 600,
-  "bytes": 15412
+  "bytes": 16894
  },
  "scene-below": {
   "file": "scene-below.webp",
   "width": 960,
   "height": 600,
-  "bytes": 17752
+  "bytes": 18592
  },
  "screen-map": {
   "file": "screen-map.webp",
   "width": 1100,
-  "height": 1219,
-  "bytes": 41234,
+  "height": 1417,
+  "bytes": 47178,
   "marks": {
    "header": [
     0,
@@ -241,9 +247,9 @@ export const SHOTS = Object.freeze({
     68
    ],
    "menus": [
-    424,
+    415,
     12,
-    461,
+    471,
     44
    ],
    "actions": [
@@ -270,27 +276,33 @@ export const SHOTS = Object.freeze({
     1050,
     202
    ],
-   "views": [
+   "play": [
     25,
     834,
+    1050,
+    198
+   ],
+   "views": [
+    25,
+    1033,
     1050,
     66
    ],
    "intro": [
     24,
-    922,
+    1121,
     1052,
     101
    ],
    "instruments": [
     24,
-    1045,
+    1243,
     1052,
     72
    ],
    "guide": [
     24,
-    1131,
+    1329,
     1052,
     50
    ]
@@ -299,8 +311,8 @@ export const SHOTS = Object.freeze({
  "screen-mobile": {
   "file": "screen-mobile.webp",
   "width": 585,
-  "height": 2175,
-  "bytes": 51698,
+  "height": 2570,
+  "bytes": 59940,
   "marks": {
    "header": [
     0,
@@ -338,27 +350,33 @@ export const SHOTS = Object.freeze({
     540,
     435
    ],
-   "views": [
+   "play": [
     22,
     1431,
+    540,
+    394
+   ],
+   "views": [
+    22,
+    1826,
     540,
     153
    ],
    "intro": [
     21,
-    1617,
+    2012,
     543,
     224
    ],
    "instruments": [
     21,
-    1862,
+    2257,
     543,
     182
    ],
    "guide": [
     21,
-    2065,
+    2459,
     543,
     75
    ]
@@ -368,25 +386,25 @@ export const SHOTS = Object.freeze({
   "file": "transp-0.webp",
   "width": 960,
   "height": 600,
-  "bytes": 15870
+  "bytes": 15058
  },
  "transp-100": {
   "file": "transp-100.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11426
+  "bytes": 11192
  },
  "transp-30": {
   "file": "transp-30.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13670
+  "bytes": 13196
  },
  "transp-50": {
   "file": "transp-50.webp",
   "width": 960,
   "height": 600,
-  "bytes": 13520
+  "bytes": 13078
  },
  "ui-fallback": {
   "file": "ui-fallback.webp",
@@ -412,7 +430,7 @@ export const SHOTS = Object.freeze({
   "file": "ui-hand-control.webp",
   "width": 728,
   "height": 588,
-  "bytes": 17104,
+  "bytes": 16000,
   "marks": {
    "heading": [
     28,
@@ -449,25 +467,31 @@ export const SHOTS = Object.freeze({
  "ui-hand-control-chromatic": {
   "file": "ui-hand-control-chromatic.webp",
   "width": 728,
-  "height": 588,
-  "bytes": 15604,
+  "height": 692,
+  "bytes": 18332,
   "marks": {
    "modes": [
     28,
-    90,
+    194,
     672,
     100
    ],
+   "slide": [
+    28,
+    90,
+    672,
+    88
+   ],
    "note": [
     28,
-    494,
+    598,
     672,
     66
    ],
    "status": [
-    577,
+    628,
     28,
-    123,
+    72,
     46
    ]
   }
@@ -514,7 +538,7 @@ export const SHOTS = Object.freeze({
   "file": "ui-header.webp",
   "width": 780,
   "height": 326,
-  "bytes": 10608,
+  "bytes": 10832,
   "marks": {
    "brand": [
     28,
@@ -564,7 +588,7 @@ export const SHOTS = Object.freeze({
   "file": "ui-instruments.webp",
   "width": 732,
   "height": 250,
-  "bytes": 7574,
+  "bytes": 7932,
   "marks": {
    "group": [
     24,
@@ -575,25 +599,31 @@ export const SHOTS = Object.freeze({
    "status": [
     30,
     190,
-    378,
+    362,
     36
    ],
    "diatonic": [
-    30,
+    200,
     80,
-    220,
+    164,
     88
    ],
    "chromatic": [
-    256,
+    369,
     80,
-    220,
+    164,
     88
    ],
    "blues": [
-    482,
+    538,
     80,
-    220,
+    164,
+    88
+   ],
+   "tremolo": [
+    30,
+    80,
+    164,
     88
    ]
   }
@@ -602,7 +632,7 @@ export const SHOTS = Object.freeze({
   "file": "ui-instruments-blues.webp",
   "width": 732,
   "height": 250,
-  "bytes": 7944,
+  "bytes": 8452,
   "marks": {
    "group": [
     24,
@@ -617,21 +647,27 @@ export const SHOTS = Object.freeze({
     36
    ],
    "diatonic": [
-    30,
+    200,
     80,
-    220,
+    164,
     88
    ],
    "chromatic": [
-    256,
+    369,
     80,
-    220,
+    164,
     88
    ],
    "blues": [
-    482,
+    538,
     80,
-    220,
+    164,
+    88
+   ],
+   "tremolo": [
+    30,
+    80,
+    164,
     88
    ]
   }
@@ -640,7 +676,7 @@ export const SHOTS = Object.freeze({
   "file": "ui-model-error.webp",
   "width": 732,
   "height": 384,
-  "bytes": 13348,
+  "bytes": 13740,
   "marks": {
    "status": [
     30,
@@ -660,7 +696,7 @@ export const SHOTS = Object.freeze({
   "file": "ui-view-bar.webp",
   "width": 728,
   "height": 212,
-  "bytes": 5804,
+  "bytes": 5812,
   "marks": {
    "title": [
     20,
@@ -698,24 +734,24 @@ export const SHOTS = Object.freeze({
   "file": "view-back.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11014
+  "bytes": 11398
  },
  "view-front": {
   "file": "view-front.webp",
   "width": 960,
   "height": 600,
-  "bytes": 15672
+  "bytes": 14710
  },
  "view-left": {
   "file": "view-left.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11936
+  "bytes": 11100
  },
  "view-right": {
   "file": "view-right.webp",
   "width": 960,
   "height": 600,
-  "bytes": 11990
+  "bytes": 13372
  }
 })

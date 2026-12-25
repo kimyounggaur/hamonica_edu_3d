@@ -15,7 +15,7 @@ assert.match(html, /<style>[\s\S]+<\/style>/);
 assert.doesNotMatch(html, /<(?:link\b[^>]*rel="stylesheet"|script\b[^>]*src=)/i);
 
 const imports = [...inlineApp[1].matchAll(/\bfrom "(data:text\/javascript;base64,[^"]+)"/g)].map(match => match[1]);
-assert.equal(imports.length, 4, 'standalone app imports four embedded ESM dependencies (domain, face, hands, scene)');
+assert.equal(imports.length, 7, 'standalone app imports seven embedded ESM dependencies');
 const modules = await Promise.all(imports.map(specifier => import(specifier)));
 const domain = modules.find(module => typeof module.validateModel === 'function');
 const hands = modules.find(module => typeof module.loadHandAsset === 'function');
@@ -58,7 +58,7 @@ for (const small of [false, true]) {
   assert.equal(handScene.openness, 1, 'the embedded hands open the cup');
 }
 const face = new head.FaceScene(await head.loadFace({ small: true, files }));
-for (const id of ['compact-study', 'slide-study']) {
+for (const id of ['diatonic-10', 'chromatic-12']) {
   face.setInstrument(id);
   face.moveTo(20, { jump: true });
   assert.ok(face.held === 1 && face.positions.every(Number.isFinite), `the embedded face takes up ${id}`);
@@ -69,10 +69,10 @@ const study = domain.createStudy({
   load: async id => domain.validateModel(models[id], id),
 });
 await study.selectCategory('diatonic');
-assert.equal(study.getState().model.id, 'compact-study');
+assert.equal(study.getState().model.id, 'diatonic-10');
 assert.equal(study.getState().loadState, 'ready');
 await study.selectCategory('chromatic');
-assert.equal(study.getState().model.id, 'slide-study');
+assert.equal(study.getState().model.id, 'chromatic-12');
 assert.equal(study.getState().loadState, 'ready');
 study.dispose();
-console.log(`Standalone HTML: embedded CSS, model data, hands, face, four ESM dependencies, both model loads and the lazy manual (${manual.CHAPTER_COUNT} chapters, ${manualFiles.size} pictures) passed.`);
+console.log(`Standalone HTML: embedded CSS, model data, hands, face, seven ESM dependencies, both model loads and the lazy manual (${manual.CHAPTER_COUNT} chapters, ${manualFiles.size} pictures) passed.`);

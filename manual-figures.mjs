@@ -145,14 +145,14 @@ FIGURES['start-scope'] = () => {
   const check = (x, y) => P(`M${x} ${y} l5 5 l10 -11`, {stroke: K.good, sw: 3.5})
   const cross = (x, y) => P(`M${x + 1} ${y - 6} l12 12 M${x + 13} ${y - 6} l-12 12`, {stroke: K.bad, sw: 3.5})
   return c.svg(480, 248, '이 앱으로 할 수 있는 일과 아직 없는 기능',
-    '왼쪽은 할 수 있는 일 네 가지, 오른쪽은 아직 없는 기능 네 가지입니다.',
-    column(8, K.goodSoft, K.good, '할 수 있어요', 'good', ['3D 장면 돌려 보기', '입술 위치 이동 보기', '날숨·들숨 설명 읽기', '손 동작 보기'], check) +
-    column(248, K.badSoft, K.bad, '아직 없어요', 'bad', ['소리 재생·음 이름', '실제 제품 규격 대응', '슬라이드 조작', '크로매틱 손 자세'], cross))
+    '왼쪽은 할 수 있는 일 네 가지, 오른쪽은 아직 없는 것 네 가지입니다.',
+    column(8, K.goodSoft, K.good, '할 수 있어요', 'good', ['3D 장면 돌려 보기', '입술 위치 이동 보기', '날숨·들숨 설명 읽기', '도레미 연주 듣기'], check) +
+    column(248, K.badSoft, K.bad, '아직 없어요', 'bad', ['강사 확인한 계이름', '제품별 규격 대응', '곡 연주', '녹음한 악기 소리'], cross))
 }
 
 FIGURES['start-flow'] = () => {
   const c = makeCtx('flow'), {R, T, B, L} = c
-  const steps = [['악기 종류', '형상 고르기'], ['연주 위치', 'A–G 고르기'], ['호흡 방향', '날숨·들숨'], ['연주 설명', '읽고 관찰']]
+  const steps = [['악기 종류', '형상 고르기'], ['연주 위치', '번호 고르기'], ['호흡 방향', '날숨·들숨'], ['연주 설명', '읽고 관찰']]
   const body = steps.map(([name, sub], i) => {
     const x = 10 + i * 118
     return R(x, 12, 106, 116, {r: 14, fill: i === 3 ? K.soft : K.paper, stroke: i === 3 ? K.softLine : K.line}) +
@@ -202,7 +202,7 @@ FIGURES['menu-behavior'] = () => {
 }
 
 // ---------------------------------------------------------------- 3. 하모니카와 입술 기초 (개념도)
-const frontFace = (c, x, y, holes = 7, w = 400, h = 96) => {
+const frontFace = (c, x, y, holes = 10, w = 400, h = 96) => {
   const {R} = c, pad = 20, inner = w - pad * 2, step = inner / holes
   let out = R(x, y, w, h, {r: 12, fill: K.steel, stroke: K.steelDark, sw: 2}) +
     R(x, y, w, 18, {r: 12, fill: K.steelDark, opacity: 0.35}) + R(x, y + h - 18, w, 18, {r: 12, fill: K.steelDark, opacity: 0.35}) +
@@ -226,13 +226,13 @@ FIGURES['basics-anatomy'] = () => {
     T(240, 240, '구멍마다 입을 대는 위치가 달라집니다', {size: 15, tone: 'muted', anchor: 'middle'}))
 }
 FIGURES['basics-lips'] = () => {
-  const c = makeCtx('lips'), {T, L, C, TAG, R} = c, step = 360 / 7
-  const letters = 'ABCDEFG'.split('').map((letter, i) => {
+  const c = makeCtx('lips'), {T, L, C, TAG, R} = c, step = 360 / 10
+  const letters = Array.from({length: 10}, (_, i) => `${i + 1}`).map((letter, i) => {
     const cx = 60 + step * (i + 0.5)
     return i === 3 ? C(cx, 230, 14, {fill: K.violet}) + T(cx, 236, letter, {size: 16, weight: 800, tone: 'light', anchor: 'middle'}) : T(cx, 236, letter, {size: 16, tone: 'muted', anchor: 'middle'})
   }).join('')
   const cx = 60 + step * 3.5
-  return c.svg(480, 298, '입술이 취구에 닿는 모습 개념도', '입술이 일곱 개 구멍 중 가운데 구멍을 물고 양옆 구멍까지 덮고 있습니다. 가운데 구멍 둘레에 고리가 있고 구멍 아래에 A부터 G까지 글자가 있습니다.',
+  return c.svg(480, 298, '입술이 취구에 닿는 모습 개념도', '입술이 열 개 구멍 중 4번 구멍을 물고 양옆 구멍까지 덮고 있습니다. 4번 구멍 둘레에 고리가 있고 구멍 아래에 1부터 10까지 번호가 있습니다.',
     TAG(8, 8) + frontFace(c, 40, 98) + mouth(c, cx, 146) + T(cx, 50, '입술', {size: 17, weight: 800, anchor: 'middle'}) + L(cx, 58, cx, 82, {c: 'violet', arrow: 'end'}) +
     T(400, 50, '숨이 지나는 구멍', {size: 16, anchor: 'middle'}) + L(372, 58, cx + 13, 125, {c: 'ink', arrow: 'end'}) +
     letters + R(40, 254, 400, 34, {r: 10, fill: K.soft}) +
@@ -311,15 +311,15 @@ FIGURES['views-state'] = () => {
 
 // ---------------------------------------------------------------- 6. 연주 위치
 FIGURES['positions-strip'] = () => {
-  const c = makeCtx('strip'), {T, L, C} = c, step = 360 / 7, cx = 60 + step * 3.5
-  const letters = 'ABCDEFG'.split('').map((letter, i) => {
+  const c = makeCtx('strip'), {T, L, C} = c, step = 360 / 10, cx = 60 + step * 3.5
+  const letters = Array.from({length: 10}, (_, i) => `${i + 1}`).map((letter, i) => {
     const x = 60 + step * (i + 0.5)
     return i === 3 ? C(x, 214, 15, {fill: K.violet}) + T(x, 220, letter, {size: 17, weight: 800, tone: 'light', anchor: 'middle'}) : T(x, 220, letter, {size: 17, weight: 700, tone: 'muted', anchor: 'middle'})
   }).join('')
-  return c.svg(480, 280, '연주 위치 A부터 G까지', '일곱 개 구멍 아래에 왼쪽부터 A, B, C, D, E, F, G가 놓여 있고 D가 처음 선택된 위치입니다.',
+  return c.svg(480, 280, '연주 위치 1번부터 10번까지', '열 개 구멍 아래에 왼쪽부터 1에서 10까지 번호가 놓여 있고 4번이 처음 선택된 위치입니다.',
     L(60, 38, 420, 38, {c: 'muted', arrow: 'both', w: 2}) + T(60, 24, '연주자의 왼쪽', {size: 15, tone: 'muted'}) + T(420, 24, '연주자의 오른쪽', {size: 15, tone: 'muted', anchor: 'end'}) +
     frontFace(c, 40, 82) + mouth(c, cx, 130) + letters +
-    T(240, 256, 'D는 처음 열었을 때 선택되어 있는 위치예요', {size: 15, tone: 'accent', anchor: 'middle'}) +
+    T(240, 256, '4번은 처음 열었을 때 선택되어 있는 위치예요', {size: 15, tone: 'accent', anchor: 'middle'}) +
     T(240, 274, '후면 시점(연주자 기준)에서 본 방향이에요', {size: 14, tone: 'muted', anchor: 'middle', weight: 500}))
 }
 
@@ -409,23 +409,24 @@ FIGURES['hands-wah'] = () => {
 
 // ---------------------------------------------------------------- 10. 악기 종류
 FIGURES['instruments-compare'] = () => {
-  const c = makeCtx('compare'), {R, T, C} = c
-  const row = (x, y, count, round, fill, dashed) => {
-    const w = 208, step = (w - 28) / count
+  const c = makeCtx('compare'), {R, T} = c
+  const row = (x, y, count, rows, fill, dashed) => {
+    const w = 208, step = (w - 20) / count
     let out = R(x, y, w, 54, {r: 9, fill, stroke: K.steelDark, sw: 2, dash: dashed ? '6 4' : undefined})
-    for (let i = 0; i < count; i++) {
-      const hx = x + 14 + step * (i + 0.5)
-      out += round ? C(hx, y + 27, 8, {fill: K.navy}) : R(hx - 7, y + 17, 14, 20, {r: 3, fill: K.navy})
+    for (let i = 0; i < count; i++) for (let j = 0; j < rows; j++) {
+      const hx = x + 10 + step * (i + 0.5)
+      out += R(hx - step * 0.33, y + (rows === 2 ? 13 + j * 17 : 18), step * 0.66, rows === 2 ? 11 : 18, {r: 2, fill: K.navy})
     }
     return out
   }
   const card = (y, name, lines, drawing) => R(8, y, 464, 104, {r: 14, fill: K.paper, stroke: K.line}) + drawing +
-    T(262, y + 28, name, {size: 18, weight: 800}) + T(262, y + 52, lines[0], {size: 15, tone: 'muted', weight: 500}) +
-    T(262, y + 72, lines[1], {size: 15, tone: 'muted', weight: 500}) + T(262, y + 92, lines[2], {size: 15, tone: 'muted', weight: 500})
-  return c.svg(480, 348, '악기 종류 비교', '다이아토닉은 사각 구멍 7개, 크로매틱은 원형 구멍 9개와 슬라이드 형상이 있고, 블루스는 다이아토닉과 같은 시제품입니다.',
-    card(8, '다이아토닉', ['구멍 7개 · 사각형', '슬라이드 없음', '손 동작 볼 수 있음'], row(24, 33, 7, false, K.steel)) +
-    card(120, '크로매틱', ['구멍 9개 · 원형', '슬라이드 형상 (조작은 없음)', '손 동작 없음'], row(24, 145, 9, true, K.gold) + R(232, 160, 10, 24, {r: 4, fill: K.gold, stroke: K.warn, sw: 2})) +
-    card(232, '블루스', ['다이아토닉과 같은 시제품', '(이름만 다른 별칭)', '손 동작 볼 수 있음'], row(24, 257, 7, false, K.steel, true)))
+    T(246, y + 28, name, {size: 18, weight: 800}) + T(246, y + 52, lines[0], {size: 14.5, tone: 'muted', weight: 500}) +
+    T(246, y + 72, lines[1], {size: 14.5, tone: 'muted', weight: 500}) + T(246, y + 92, lines[2], {size: 14.5, tone: 'muted', weight: 500})
+  return c.svg(480, 460, '악기 종류 비교', '트레몰로는 12칸에 구멍 24개, 다이아토닉은 구멍 10개, 크로매틱은 구멍 12개와 버튼이 있고, 블루스는 다이아토닉과 같은 모델입니다.',
+    card(8, '트레몰로', ['12칸 · 구멍 24개', '버튼 없음', '감싸기 · 양끝 잡기'], row(20, 33, 12, 2, K.steel)) +
+    card(120, '다이아토닉', ['구멍 10개', '버튼 없음', '뒤를 감싸 컵 여닫기'], row(20, 145, 10, 1, K.steel)) +
+    card(232, '크로매틱', ['구멍 12개', '누르면 반음 올라감', '버튼 잡기'], row(20, 257, 12, 1, K.gold) + R(228, 272, 10, 24, {r: 4, fill: K.gold, stroke: K.warn, sw: 2})) +
+    card(344, '블루스', ['다이아토닉과 같은 모델', '(이름만 다른 별칭)', '손 동작도 같음'], row(20, 369, 10, 1, K.steel, true)))
 }
 
 // ---------------------------------------------------------------- 11. 문제 해결과 알아둘 점
@@ -520,7 +521,7 @@ const lesson = (name, rows) => () => {
         (i < rows.length - 1 ? L(34, y + 48, 34, y + 54, {c: 'violet', arrow: 'end', w: 2.5}) : '')
     }).join(''))
 }
-FIGURES['lesson-lips'] = lesson('lipsflow', [['손 동작', '숨김'], ['관찰 방향', '후면'], ['연주 위치', 'A에서 G까지 차례로'], ['호흡 방향', '날숨과 들숨 비교']])
+FIGURES['lesson-lips'] = lesson('lipsflow', [['손 동작', '숨김'], ['관찰 방향', '후면'], ['연주 위치', '1번에서 10번까지 차례로'], ['호흡 방향', '날숨과 들숨 비교']])
 FIGURES['lesson-cup'] = lesson('cupflow', [['관찰 방향', '오른쪽'], ['손 동작', '잡기'], ['손 동작', '컵 열기'], ['손 동작', '와와 · 속도 바꾸기']])
 FIGURES['lesson-compare'] = lesson('compareflow', [['악기 종류', '다이아토닉'], ['관찰 방향', '후면 · 구멍 모양 보기'], ['악기 종류', '크로매틱으로 바꾸기'], ['연주 위치', '새로 고르기']])
 
@@ -537,6 +538,7 @@ FIGURES['screen-map'] = () => markedShot('screen-map', '데스크톱 화면 전�
   {name: 'stage', text: '3D 관찰 장면', badgeAt: 0.62},
   {name: 'headSlider', text: '머리 투명도: 실사, 윤곽, 숨김', badgeAt: 0.62},
   {name: 'hands', text: '손 동작', badgeAt: 0.62},
+  {name: 'play', text: '도레미 연주', badgeAt: 0.62},
   {name: 'views', text: '관찰 방향 버튼', badgeAt: 0.62},
   {name: 'intro', text: '제목과 상태 표시', badgeAt: 0.62},
   {name: 'instruments', text: '악기 종류', badgeAt: 0.62},
@@ -581,15 +583,15 @@ FIGURES['ui-hand-control'] = () => markedShot('ui-hand-control', '손 동작 영
   {name: 'heading', text: '이름과 현재 동작'}, {name: 'modes', text: '동작 버튼: 숨김, 잡기, 컵 열기, 와와'},
   {name: 'openness', text: '컵 열림 슬라이더 (직접 조절)'}, {name: 'speed', text: '와와 속도 슬라이더'}, {name: 'note', text: '지금 동작의 설명'}
 ])
-FIGURES['ui-hand-control-chromatic'] = () => markedShot('ui-hand-control-chromatic', '크로매틱을 고른 상태의 손 동작 영역. 버튼이 모두 비활성이고 안내 문구가 나옵니다.', [
-  {name: 'status', text: '상태: 사용 불가'}, {name: 'modes', text: '비활성 동작 버튼'}, {name: 'note', text: '손을 숨긴 이유와 볼 수 있는 악기'}
+FIGURES['ui-hand-control-chromatic'] = () => markedShot('ui-hand-control-chromatic', '크로매틱을 고른 상태의 손 동작 영역. 버튼 누르기 아래에 숨김과 잡기 버튼이 있고, 컵 동작은 꺼져 있습니다.', [
+  {name: 'status', text: '지금 동작'}, {name: 'slide', text: '버튼 누르기'}, {name: 'modes', text: '숨김, 잡기'}, {name: 'note', text: '지금 잡기의 설명'}
 ])
 FIGURES['ui-view-bar'] = () => markedShot('ui-view-bar', '관찰 방향 버튼 줄. 후면 버튼이 눌려 있습니다.', [
   {name: 'title', text: '이름과 기준: 연주자 기준, 임시', right: 6}, {name: 'front', text: '정면', badge: 'below'},
   {name: 'back', text: '후면 (지금 선택됨)', badge: 'below'}, {name: 'left', text: '왼쪽', badge: 'below'}, {name: 'right', text: '오른쪽', badge: 'below'}
 ])
 FIGURES['ui-instruments'] = () => markedShot('ui-instruments', '악기 종류 영역. 다이아토닉이 선택되어 있습니다.', [
-  {name: 'group', text: '악기 버튼: 다이아토닉, 크로매틱, 블루스'}, {name: 'status', text: '모델 상태: 형상 시제품, 규격 미확정'}
+  {name: 'group', text: '악기 버튼: 트레몰로, 다이아토닉, 크로매틱, 블루스'}, {name: 'status', text: '모델 상태: 조성과 강사 확인 전 표시'}
 ])
 FIGURES['ui-instruments-blues'] = () => markedShot('ui-instruments-blues', '블루스를 고른 모습. 별칭이라는 안내가 나옵니다.', [
   {name: 'blues', text: '선택한 블루스 버튼'}, {name: 'status', text: '다이아토닉의 별칭이라는 안내'}
@@ -617,9 +619,9 @@ FIGURES['views-presets'] = () => compare([
   {shot: 'view-right', label: '오른쪽', alt: '연주자의 오른쪽에서 본 얼굴과 하모니카의 옆모습'}
 ], 2)
 FIGURES['positions-shots'] = () => compare([
-  {shot: 'pos-a', label: 'A', alt: '입술이 왼쪽 끝 구멍에 닿은 후면 장면'},
-  {shot: 'pos-d', label: 'D (처음 값)', alt: '입술이 가운데 구멍에 닿은 후면 장면'},
-  {shot: 'pos-g', label: 'G', alt: '입술이 오른쪽 끝 구멍에 닿은 후면 장면'}
+  {shot: 'pos-a', label: '1번', alt: '입술이 1번 구멍에 닿은 후면 장면'},
+  {shot: 'pos-d', label: '4번 (처음 값)', alt: '입술이 4번 구멍에 닿은 후면 장면'},
+  {shot: 'pos-g', label: '10번', alt: '입술이 10번 구멍에 닿은 후면 장면'}
 ], 3)
 FIGURES['transparency-steps'] = () => compare([
   {shot: 'transp-0', label: '0% · 실사', alt: '피부와 머리카락이 있는 실사 얼굴이 보이는 장면'},
@@ -641,6 +643,7 @@ FIGURES['hands-occlusion'] = () => compare([
   {shot: 'occlusion-hidden', label: '정면 · 숨김: 입술이 보여요', alt: '정면에서 손을 숨겨 하모니카 위아래로 입술이 보이는 장면'}
 ], 2)
 FIGURES['instruments-shots'] = () => compare([
-  {shot: 'inst-diatonic', label: '다이아토닉 · 구멍 7개', alt: '사각 구멍 일곱 개가 있는 다이아토닉 시제품'},
-  {shot: 'inst-chromatic', label: '크로매틱 · 구멍 9개', alt: '원형 구멍 아홉 개와 오른쪽 끝 슬라이드 형상이 있는 크로매틱 시제품'}
-], 2)
+  {shot: 'inst-tremolo', label: '트레몰로 · 12칸', alt: '구멍이 두 줄로 난 24홀 트레몰로'},
+  {shot: 'inst-diatonic', label: '다이아토닉 · 10번', alt: '구멍 열 개가 있는 다이아토닉'},
+  {shot: 'inst-chromatic', label: '크로매틱 · 12번', alt: '구멍 열두 개와 오른쪽 끝 버튼이 있는 크로매틱'}
+], 3)

@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { CAMERA_UP, PRESETS, calculateView, cameraDirection, headDepth, viewBoxes } from '../scene.mjs';
+import { GRIPS } from '../domain.mjs';
 
-const models = await Promise.all(['compact-study', 'slide-study'].map(async id =>
+const models = await Promise.all(['diatonic-10', 'chromatic-12'].map(async id =>
   JSON.parse(await readFile(new URL(`../models/${id}.json`, import.meta.url), 'utf8'))));
 const directions = [...Object.values(PRESETS), cameraDirection(2.55, 0.12), cameraDirection(Math.PI / 3, Math.PI / 5), cameraDirection(1, -1.4)];
 
@@ -26,8 +27,8 @@ test('T02 · player-relative preset axes and default world up are consistent', (
 });
 
 test('T02 · the camera looks at the middle of what it shows, from the asked direction, with every corner in the picture', () => {
-  for (const model of models) for (const withHands of [false, true]) {
-    const boxes = viewBoxes(model, withHands);
+  for (const model of models) for (const grip of [undefined, ...Object.values(GRIPS[model.id]).map(({ asset }) => asset)]) {
+    const boxes = viewBoxes(model, grip);
     const lo = [0, 1, 2].map(axis => Math.min(...boxes.map(box => box[0][axis])));
     const hi = [0, 1, 2].map(axis => Math.max(...boxes.map(box => box[1][axis])));
     for (const direction of directions) for (const aspect of [0.5, 0.75, 1, 1.6, 2.5]) {
@@ -58,12 +59,12 @@ test('T02 · the camera looks at the middle of what it shows, from the asked dir
 test('T02 · the framing belongs to the instrument: no hole moves the camera, and the outer holes still fit', () => {
   for (const model of models) {
     const near = viewBoxes(model);
-    const mouth = near.at(-1);
+    const [left, right] = [Math.min(...near.map(box => box[0][0])), Math.max(...near.map(box => box[1][0]))];
     for (const { contact } of model.positions) {
-      assert.ok(mouth[0][0] <= contact[0] - 1.45 && mouth[1][0] >= contact[0] + 1.45, `${model.id}: the lips at ${contact[0]} run off the picture`);
+      assert.ok(left <= contact[0] - 1.45 && right >= contact[0] + 1.45, `${model.id}: the lips at ${contact[0]} run off the picture`);
     }
     // the same boxes whatever is chosen: viewBoxes does not take a position at all
-    assert.equal(viewBoxes.length, 1);
+    assert.deepEqual(viewBoxes({ ...model, defaultPositionId: model.positions[0].id }), near);
     assert.deepEqual(viewBoxes({ ...model, defaultPositionId: null }), near);
   }
 });
@@ -72,7 +73,7 @@ test('H11 · showing the hands takes the camera further back, hiding them brings
   const [diatonic] = models;
   for (const direction of directions) for (const aspect of [0.5, 1, 2.5]) {
     const near = calculateView(direction, aspect, viewBoxes(diatonic));
-    const wide = calculateView(direction, aspect, viewBoxes(diatonic, true));
+    const wide = calculateView(direction, aspect, viewBoxes(diatonic, 'diatonic'));
     assert.ok(wide.distance > near.distance * 1.15, `${near.distance} → ${wide.distance}`);
   }
 });

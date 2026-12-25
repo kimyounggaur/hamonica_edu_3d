@@ -7,11 +7,11 @@ import { loadHandAsset } from '../hands.mjs';
 import { Viewer } from '../scene.mjs';
 
 const model = async id => JSON.parse(await readFile(new URL(`../models/${id}.json`, import.meta.url), 'utf8'));
-const [compact, slide] = await Promise.all(['compact-study', 'slide-study'].map(model));
+const [compact, slide] = await Promise.all(['diatonic-10', 'chromatic-12'].map(model));
 const load = async names => Object.fromEntries(await Promise.all(names.map(async name =>
   [name, (await readFile(new URL(`../assets/${name}`, import.meta.url))).toString(name.endsWith('.txt') ? 'utf8' : 'base64')])));
 const asset = await loadFace({ files: await load(['face/face.txt', 'face/skin-color.webp', 'face/skin-kind.webp', 'face/skin-detail.webp', 'face/hair.webp']) });
-const handAsset = await loadHandAsset({ small: true, files: await load(['hands/hands-light.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg']) });
+const handAsset = await loadHandAsset({ small: true, files: await load(['hands/base-light.txt', 'hands/diatonic-light.txt', 'hands/skin-color.jpg', 'hands/skin-normal.jpg', 'hands/skin-orm.jpg']) });
 const PICTURES = 4;
 const LAYERS = ['depth', 'outline', 'lips', 'roll', 'lash']; // by the number that the plain program is told
 const middle = compact.positions[3];
@@ -187,18 +187,19 @@ test('F22 · from behind, the face turns into its outline so that the mouth and 
   assert.equal(viewer.transparency, 0, 'the chosen value stays');
 });
 
-test('F23 · another hole along the middle moves the head and nothing else; the outer holes send only the parts that change', async t => {
+test('F23 · another hole along the middle slides the instrument and leaves the face; the outer holes send only the parts that change', async t => {
   const { g, viewer } = await shown(t);
   const skin = () => g.draws.find(draw => draw.layer === 'skin');
-  const before = skin().place;
+  const before = skin().place, shift = () => g.state.told.base.uOffset[0];
+  assert.ok(Math.abs(shift() + middle.contact[0]) < 1e-5, 'the instrument is put where the chosen hole meets the lips');
   viewer.setPosition(compact.positions[4]);
   g.frame();
   const { place } = skin();
-  assert.ok(Math.abs(place[12] - before[12] - compact.positions[4].contact[0]) < 1e-5);
-  assert.deepEqual(place.filter((_, i) => i !== 12), before.filter((_, i) => i !== 12));
+  assert.ok(Math.abs(shift() + compact.positions[4].contact[0]) < 1e-5);
+  assert.deepEqual(place, before, 'the face does not move');
   assert.deepEqual(g.sent, [], 'the same mouth is not sent again');
 
-  viewer.setPosition(compact.positions[6]);
+  viewer.setPosition(compact.positions[9]);
   g.frame();
   assert.ok(g.sent.length > 0);
   const points = asset.surface.length;
@@ -213,14 +214,14 @@ test('F23 · another hole along the middle moves the head and nothing else; the 
 
 test('F24 · motion: the head slides, breathes and blinks, and then the page is quiet again', async t => {
   const { g, viewer } = await shown(t, { reducedMotion: false });
-  const place = () => g.draws.find(draw => draw.layer === 'skin').place[12];
-  const start = place();
-  viewer.setPosition(compact.positions[4]);
+  const shift = () => g.state.told.base.uOffset[0], next = compact.positions[4];
+  const start = shift(), far = next.contact[0] - middle.contact[0];
+  viewer.setPosition(next);
   g.frame(); g.frame();
-  assert.ok(place() > start && place() < start + 0.85, 'on its way');
+  assert.ok(shift() < start && shift() > start - far, 'on its way');
   const slide = g.settle();
   assert.ok(slide > 8 && slide < 40, `${slide} pictures`);
-  assert.ok(Math.abs(place() - start - 0.85) < 1e-5);
+  assert.ok(Math.abs(shift() - start + far) < 1e-5);
 
   viewer.setBreath('blow');
   g.frame(); g.frame();
@@ -255,7 +256,7 @@ test('F25 · the hands shade the face only while they are shown', async t => {
   const balls = () => g.draws.find(draw => draw.layer === 'skin').balls.filter((_, i) => i % 4 === 3 && _ > 0).length;
   assert.equal(balls(), 0);
   viewer.setHandAsset(handAsset);
-  viewer.setHands({ visible: true });
+  viewer.setHands({ asset: 'diatonic', visible: true });
   await g.arrive();
   g.settle();
   assert.equal(balls(), 40);
@@ -271,8 +272,8 @@ test('F26 · changing the instrument lets go of the old one; each instrument has
   assert.equal(viewer.face.held, 0);
   viewer.setPosition(slide.positions[8]);
   g.settle();
-  assert.deepEqual([viewer.face.instrument, viewer.face.held], ['slide-study', 1]);
-  assert.ok(Math.abs(viewer.face.at - 46.904) < 0.01);
+  assert.deepEqual([viewer.face.instrument, viewer.face.held], ['chromatic-12', 1]);
+  assert.ok(Math.abs(viewer.face.at - slide.positions[8].contact[0] / UNIT) < 0.01);
 });
 
 test('F27 · a lost context rebuilds the head, as it stands, from the already decoded pictures', async t => {

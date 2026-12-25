@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Viewer } from '../scene.mjs';
-import { handScale, loadHandAsset } from '../hands.mjs';
+import { HAND_SCALE, loadHandAsset } from '../hands.mjs';
 
-const compact = JSON.parse(await readFile(new URL('../models/compact-study.json', import.meta.url), 'utf8'));
-const NAMES = ['hands-light.txt', 'skin-color.jpg', 'skin-normal.jpg', 'skin-orm.jpg'];
+const compact = JSON.parse(await readFile(new URL('../models/diatonic-10.json', import.meta.url), 'utf8'));
+const NAMES = ['base-light.txt', 'diatonic-light.txt', 'skin-color.jpg', 'skin-normal.jpg', 'skin-orm.jpg'];
 const files = Object.fromEntries(await Promise.all(NAMES.map(async name =>
   [`hands/${name}`, (await readFile(new URL(`../assets/hands/${name}`, import.meta.url))).toString(name.endsWith('.txt') ? 'utf8' : 'base64')])));
 const asset = await loadHandAsset({ small: true, files });
-const SCALE = handScale(compact.geometry.width);
+const SCALE = HAND_SCALE;
 const GL = {
   ARRAY_BUFFER: 0x8892, ELEMENT_ARRAY_BUFFER: 0x8893, UNSIGNED_SHORT: 0x1403, TRIANGLES: 4, CULL_FACE: 0x0b44, BLEND: 0x0be2,
 };
@@ -194,7 +194,7 @@ test('H09 · hands wait for their textures, then draw two hands and two sleeves'
   const statuses = [];
   const viewer = renderer.track(new Viewer(renderer.canvas, { onHandsStatus: status => statuses.push(status) }));
   viewer.setModel(compact);
-  viewer.setHands({ visible: true, mode: 'hold' });
+  viewer.setHands({ asset: 'diatonic', visible: true, mode: 'hold' });
   assert.equal(renderer.frame().elements.length, 0, 'no asset yet, nothing to draw');
 
   viewer.setHandAsset(asset);
@@ -229,7 +229,7 @@ test('H09 · the camera makes room as soon as the hands are wanted, and comes ba
   const viewer = renderer.track(new Viewer(renderer.canvas));
   viewer.setModel(compact);
   const bare = renderer.frame().arrays[0].eye;
-  viewer.setHands({ visible: true });
+  viewer.setHands({ asset: 'diatonic', visible: true });
   const waiting = renderer.frame().arrays[0].eye;
   assert.notDeepEqual(waiting, bare, 'the framing changes before the hands have loaded');
   assert.ok(waiting.every(Number.isFinite));
@@ -247,7 +247,7 @@ test('H09 · the first picture already has the right framing; later changes ease
   const viewer = renderer.track(new Viewer(renderer.canvas));
   renderer.settle();
   viewer.setModel(compact);
-  viewer.setHands({ visible: true });
+  viewer.setHands({ asset: 'diatonic', visible: true });
   const first = renderer.frame(1000).arrays[0].eye;
   renderer.settle(1016);
   assert.equal(renderer.frames.size, 0);
@@ -263,13 +263,13 @@ test('H09 · the first picture already has the right framing; later changes ease
 
 test('H09 · the right hand moves while the cup opens, then the render loop goes quiet again', async (t) => {
   const { renderer, viewer } = await readyViewer(t, { reducedMotion: false });
-  viewer.setHands({ visible: true, mode: 'hold' });
+  viewer.setHands({ asset: 'diatonic', visible: true, mode: 'hold' });
   renderer.settle(1000);
   assert.equal(renderer.frames.size, 0, 'a held pose does not keep redrawing');
   const closed = renderer.frame(5000).elements;
   assert.equal(renderer.frames.size, 0);
 
-  viewer.setHands({ visible: true, mode: 'open' });
+  viewer.setHands({ asset: 'diatonic', visible: true, mode: 'open' });
   const first = renderer.frame(6000).elements;
   const second = renderer.frame(6016);
   assert.ok(maxDifference(second.elements[RIGHT].points, first[RIGHT].points) > 0.1, 'the right hand changes frame to frame');
@@ -291,7 +291,7 @@ test('H09 · the right hand moves while the cup opens, then the render loop goes
 
 test('H09 · wah keeps drawing frames while visible, and stops asking for them once hidden', async (t) => {
   const { renderer, viewer } = await readyViewer(t, { reducedMotion: false });
-  viewer.setHands({ visible: true, mode: 'wah', speed: 1 });
+  viewer.setHands({ asset: 'diatonic', visible: true, mode: 'wah', speed: 1 });
   const seen = new Set();
   for (let frame = 0; frame < 90; frame += 1) {
     const { elements } = renderer.frame(1000 + frame * 16);
@@ -307,7 +307,7 @@ test('H09 · wah keeps drawing frames while visible, and stops asking for them o
 
 test('H10 · a lost context rebuilds the hands, as they stand, from the already decoded bitmaps', async (t) => {
   const { renderer, viewer, statuses } = await readyViewer(t);
-  viewer.setHands({ visible: true, mode: 'open' });
+  viewer.setHands({ asset: 'diatonic', visible: true, mode: 'open' });
   const before = renderer.frame().elements;
   assert.equal(before.length, 4);
 
@@ -338,7 +338,7 @@ test('H10 · dispose and a removed asset release every texture, buffer, program 
 
   viewer.setHandAsset(asset);
   await renderer.flush();
-  viewer.setHands({ visible: true });
+  viewer.setHands({ asset: 'diatonic', visible: true });
   renderer.frame();
   assert.equal(renderer.programs.size, 2);
   assert.equal(renderer.buffers.size, plain.buffers + HAND_BUFFERS);
@@ -393,7 +393,7 @@ test('H10 · a failed decode or shader leaves the instrument and the lips fully 
   viewer.setHandAsset(asset);
   await decode.flush();
   assert.deepEqual(decodeStatuses, ['loading', 'error']);
-  viewer.setHands({ visible: true });
+  viewer.setHands({ asset: 'diatonic', visible: true });
   const decodeFrame = decode.frame();
   assert.equal(decodeFrame.elements.length, 0);
   assert.ok(decodeFrame.arrays.length > 0);
@@ -407,7 +407,7 @@ test('H10 · a failed decode or shader leaves the instrument and the lips fully 
   other.setHandAsset(asset);
   await link.flush();
   assert.deepEqual(linkStatuses, ['loading', 'error']);
-  other.setHands({ visible: true });
+  other.setHands({ asset: 'diatonic', visible: true });
   const linkFrame = link.frame();
   assert.equal(linkFrame.elements.length, 0);
   assert.ok(linkFrame.arrays.length > 0);
