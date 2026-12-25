@@ -151,8 +151,28 @@
         </div>
         <div class="hand-control play-control" id="play-control">
           <div class="hand-control-heading">
-            <span id="play-heading">도레미 연주 <small>도에서 도까지</small></span>
+            <span id="play-heading">계이름 · 도레미 연주 <small id="play-octave-label">높은 도(C5) 기준</small></span>
             <output id="play-now"></output>
+          </div>
+          <div class="note-pad" id="note-pad">
+            <div class="hand-modes note-mode-tabs" role="group" aria-label="계이름 음역 선택">
+              <button type="button" data-note-mode="low" aria-pressed="false">낮음 (C4)<small>Ctrl+1~7</small></button>
+              <button type="button" data-note-mode="high" aria-pressed="true">높음 (C5)<small>Shift+1~8</small></button>
+              <button type="button" data-note-mode="sharp" aria-pressed="false">반음 (♯)<small>Alt+1·2·4·5·6</small></button>
+            </div>
+            <div class="note-keys" id="note-keys-low" role="group" aria-label="낮은 계이름 (C4 기준)" hidden></div>
+            <div class="note-keys" id="note-keys-high" role="group" aria-label="높은 계이름 (C5 기준)"></div>
+            <div class="note-sharps" id="note-keys-sharp" hidden>
+              <div class="note-sharp-row" data-sharp-octave="4" data-active="false">
+                <div class="note-sharp-label"><span>낮은 반음 (C4 대역)</span><span class="note-sharp-badge" hidden>Alt+숫자 기준</span></div>
+                <div class="note-keys note-keys-sharp" role="group" aria-label="낮은 반음 (C4 대역)"></div>
+              </div>
+              <div class="note-sharp-row" data-sharp-octave="5" data-active="true">
+                <div class="note-sharp-label"><span>높은 반음 (C5 대역)</span><span class="note-sharp-badge">Alt+숫자 기준</span></div>
+                <div class="note-keys note-keys-sharp" role="group" aria-label="높은 반음 (C5 대역)"></div>
+              </div>
+            </div>
+            <p id="note-feedback" class="field-hint note-feedback" role="status" hidden></p>
           </div>
           <div class="hand-modes" role="group" aria-labelledby="play-heading" aria-describedby="play-note">
             <button type="button" data-scale="up" disabled>올라가기</button>
@@ -168,7 +188,7 @@
             </div>
             <label class="play-sound"><input type="checkbox" id="play-sound" checked> 소리 켜기</label>
           </div>
-          <p id="play-note" class="field-hint">계이름과 구멍 자리는 C조의 일반 배열이며 강사 확인 전입니다. 소리는 녹음이 아니라 계산으로 만들었습니다.</p>
+          <p id="play-note" class="field-hint">단축키: 낮음 Ctrl+1~7 · 높음 Shift+1~8 · 반음 Alt+1·2·4·5·6 (Ctrl+Alt=C4, Shift+Alt=C5). 브라우저가 Ctrl+숫자를 탭 전환에 쓰면 위 탭을 고른 뒤 숫자 1~8만 누르거나 버튼을 클릭하세요. 계이름과 구멍 자리는 C조의 일반 배열이며 강사 확인 전입니다. 소리는 녹음이 아니라 계산으로 만들었습니다.</p>
         </div>
         <div class="view-bar" id="view-bar">
           <div class="view-bar-title"><svg class="icon" aria-hidden="true"><use href="#icon-view"/></svg><span>관찰 방향<small>연주자 기준 · 임시</small></span></div>
