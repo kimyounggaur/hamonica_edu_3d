@@ -2,7 +2,7 @@ import {BREATHS, CATEGORIES, GRIPS, HAND_MODES, HEAD_LOOKS, createStudy, getGrip
 import {loadFace} from './face.mjs'
 import {loadHandAsset} from './hands.mjs'
 import {INSTRUMENTS, loadInstrument} from './instruments.mjs'
-import {LEAD, createPlayer, scaleSteps} from './play.mjs'
+import {LEAD, NOTE_CATALOG, TEMPO, createPlayer, findNoteById, findNoteStep, parseNoteShortcut, scaleSteps, unsupportedNoteReason} from './play.mjs'
 import {Viewer} from './scene.mjs'
 import {Reeds} from './sound.mjs'
 
@@ -38,6 +38,13 @@ const playStop = node('play-stop')
 const playTempo = node('play-tempo')
 const playSound = node('play-sound')
 const playNow = node('play-now')
+const playOctaveLabel = node('play-octave-label')
+const noteModeButtons = [...document.querySelectorAll('[data-note-mode]')]
+const noteKeysLow = node('note-keys-low')
+const noteKeysHigh = node('note-keys-high')
+const noteKeysSharp = node('note-keys-sharp')
+const noteSharpRows = [...document.querySelectorAll('.note-sharp-row')]
+const noteFeedback = node('note-feedback')
 const categoryButtons = [...document.querySelectorAll('[data-category]')]
 const presetButtons = [...document.querySelectorAll('[data-view]:is(button)')]
 const breathButtons = {blow: node('breath-blow'), draw: node('breath-draw')}
@@ -62,6 +69,98 @@ let files = null
 let small = false
 const lifecycle = new AbortController()
 let viewerKeys = new AbortController()
+let activeNoteMode = 'high'
+let sharpOctave = 5
+let noteFeedbackText = ''
+let noteFeedbackWarn = false
+let noteHoldTimer = null
+const activeScaleOctave = () => activeNoteMode === 'low' ? 4 : activeNoteMode === 'high' ? 5 : sharpOctave
+
+function createNoteButton(note, shortcut) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'note-key'
+  button.dataset.noteId = note.id
+  button.setAttribute('aria-pressed', 'false')
+  button.setAttribute('aria-label', `${note.solfege} (${note.id}), ${shortcut}`)
+  const solfege = document.createElement('strong')
+  solfege.textContent = note.solfege
+  const pitch = document.createElement('span')
+  pitch.className = 'note-key-pitch'
+  pitch.textContent = note.id
+  const kbd = document.createElement('kbd')
+  kbd.textContent = shortcut
+  button.append(solfege, pitch, kbd)
+  return button
+}
+
+for (const note of NOTE_CATALOG.low) noteKeysLow.append(createNoteButton(note, `Ctrl+${note.digit}`))
+for (const note of NOTE_CATALOG.high) noteKeysHigh.append(createNoteButton(note, `Shift+${note.digit}`))
+for (const row of noteSharpRows) {
+  const octave = Number(row.dataset.sharpOctave)
+  const container = row.querySelector('.note-keys')
+  const list = octave === 4 ? NOTE_CATALOG.sharp4 : NOTE_CATALOG.sharp5
+  const prefix = octave === 4 ? 'Ctrl+Alt+' : 'Shift+Alt+'
+  for (const note of list) container.append(createNoteButton(note, `${prefix}${note.digit}`))
+}
+const noteButtons = [...document.querySelectorAll('[data-note-id]')]
+
+function clearNoteHold() {
+  if (noteHoldTimer !== null) {
+    clearTimeout(noteHoldTimer)
+    noteHoldTimer = null
+  }
+}
+
+function renderNotePad(state) {
+  const {model, loadState, positionId, breath, mechanismState} = state
+  const ready = loadState === 'ready' && Boolean(model)
+  const scaleOctave = activeScaleOctave()
+  setText(playOctaveLabel, activeNoteMode === 'sharp'
+    ? `반음 · ${sharpOctave === 4 ? 'C4' : 'C5'} 대역 기준`
+    : scaleOctave === 4 ? '낮은 도(C4) 기준' : '높은 도(C5) 기준')
+  for (const button of noteModeButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.noteMode === activeNoteMode))
+  }
+  noteKeysLow.hidden = activeNoteMode !== 'low'
+  noteKeysHigh.hidden = activeNoteMode !== 'high'
+  noteKeysSharp.hidden = activeNoteMode !== 'sharp'
+  for (const row of noteSharpRows) {
+    const isTarget = Number(row.dataset.sharpOctave) === sharpOctave
+    row.dataset.active = String(isTarget)
+    const badge = row.querySelector('.note-sharp-badge')
+    if (badge) badge.hidden = !isTarget
+  }
+  const pressed = mechanismState.slide === 'pressed'
+  const hasSlide = Boolean(model?.mechanisms.some(({id}) => id === 'slide'))
+  for (const button of noteButtons) {
+    const note = findNoteById(button.dataset.noteId)
+    const step = ready && note ? findNoteStep(model, note) : null
+    button.disabled = !ready || !step
+    const active = Boolean(step && positionId === step.place && breath === step.breath && (!hasSlide || pressed === step.slide))
+    button.setAttribute('aria-pressed', String(active))
+    if (!ready || !note) button.title = ''
+    else if (!step) button.title = unsupportedNoteReason(model, note)
+    else {
+      const placeLabel = model.positions.find(item => item.id === step.place)?.label.split(' · ')[0] ?? step.place
+      const breathLabel = BREATHS[step.breath]?.label.split(' · ')[0] ?? step.breath
+      button.title = `${note.solfege} (${note.id}) · ${placeLabel} · ${breathLabel}${hasSlide ? (step.slide ? ' · 버튼 누름' : ' · 버튼 뗌') : ''}`
+    }
+  }
+  let feedback = noteFeedbackText
+  if (!feedback && ready) {
+    if (activeNoteMode === 'low' && model.family === 'diatonic') {
+      feedback = '다이아토닉 C조 기본 배열에서는 파4(F4)·라4(A4)가 벤딩이 필요해 비활성화됩니다.'
+    } else if (activeNoteMode === 'sharp' && model.family !== 'chromatic') {
+      feedback = '이 악기 기본 배열에는 반음이 없습니다. 크로매틱에서 버튼 누르기 3D 동작을 확인해 보세요.'
+    } else if (activeNoteMode === 'sharp' && model.family === 'chromatic') {
+      feedback = `현재 Alt+숫자는 ${sharpOctave === 4 ? '낮은 반음(C4 대역)' : '높은 반음(C5 대역)'}을 연주합니다. Ctrl+Alt=C4, Shift+Alt=C5.`
+    }
+  }
+  setText(noteFeedback, feedback)
+  noteFeedback.hidden = !feedback
+  noteFeedback.classList.toggle('is-warn', Boolean(feedback && noteFeedbackWarn))
+}
 
 const offlineSource = node('offline-models')
 const offlineModels = offlineSource ? JSON.parse(offlineSource.textContent) : null
@@ -303,10 +402,11 @@ function render(state) {
   setText(stateSummary, `${model?.title ?? '악기 미선택'}. ${ready ? '' : statusText + '. '}${position && ready ? position.label : '위치 미선택'}. ${ready && instruction ? instruction.label : '호흡 미선택'}. 얼굴 투명도 ${transparency}%, ${look}. ${supportsHands(model) && ready ? `손 동작 ${HAND_MODES[state.handMode].label}. ` : ''}${resultName(result)}. ${resultText}`)
   setText(playNow, ready && result.kind === 'pitches' ? `${resultText} · ${position.label.split(' · ')[0]} · ${instruction.label.split(' · ')[0]}` : '')
   for (const button of playButtons) {
-    button.hidden = !scaleSteps(model?.id, button.dataset.scale).length
+    button.hidden = !scaleSteps(model?.id, button.dataset.scale, activeScaleOctave()).length
     button.disabled = !ready
   }
-  playStop.disabled = !player.playing
+  playStop.disabled = !player.playing && noteHoldTimer === null
+  renderNotePad(state)
   reeds?.cup(getGrip(model, state.grip)?.cup && state.handMode !== 'hidden' ? state.handOpenness / 100 : 1)
   // While a run plays, the notes are heard; reading them all out as well would talk over them.
   if (prior && ready && !player.playing && (prior.breath !== breath || prior.positionId !== state.positionId)) {
@@ -358,26 +458,104 @@ function openSound() {
     reeds = null // the run is still shown without sound
   }
 }
-for (const button of playButtons) {
+function playSingleNote(note) {
+  const state = study.getState()
+  if (state.loadState !== 'ready' || !state.model) return false
+  const step = findNoteStep(state.model, note)
+  if (!step) {
+    noteFeedbackText = unsupportedNoteReason(state.model, note)
+    noteFeedbackWarn = true
+    setText(learningLive, noteFeedbackText)
+    render(study.getState())
+    return false
+  }
+  noteFeedbackText = ''
+  noteFeedbackWarn = false
+  player.stop()
+  clearNoteHold()
+  reeds?.hush()
+  const samePlace = study.getState().positionId === step.place
+  if (!study.selectPosition(step.place)) return false
+  if (study.getState().model.mechanisms.length) study.setMechanism('slide', step.slide ? 'pressed' : 'released')
+  study.selectBreath(step.breath)
+  const next = study.getState()
+  const result = getLearningResult(next)
+  if (playSound.checked && result.kind === 'pitches') {
+    openSound()
+    if (reeds && audio) {
+      const lead = samePlace ? 0.02 : LEAD
+      const duration = Math.max(0.35, 60 / Math.max(TEMPO.min, Math.min(TEMPO.max, playTempo.valueAsNumber)))
+      const start = audio.currentTime + lead
+      reeds.note(next.model.family, note.id, start, start + duration)
+      noteHoldTimer = setTimeout(() => {
+        noteHoldTimer = null
+        render(study.getState())
+      }, (lead + duration) * 1000)
+    }
+  }
+  render(study.getState())
+  return true
+}
+
+for (const button of noteModeButtons) {
   listen(button, 'click', () => {
-    player.stop()
-    if (playSound.checked) openSound()
-    player.start(scaleSteps(study.getState().model?.id, button.dataset.scale), playTempo.valueAsNumber)
+    activeNoteMode = button.dataset.noteMode
+    noteFeedbackText = ''
+    noteFeedbackWarn = false
     render(study.getState())
   })
 }
-listen(playStop, 'click', () => player.stop())
+for (const button of noteButtons) {
+  listen(button, 'click', () => {
+    const note = findNoteById(button.dataset.noteId)
+    if (!note) return
+    activeNoteMode = note.mode
+    if (note.mode === 'low') sharpOctave = 4
+    else if (note.mode === 'high') sharpOctave = 5
+    else if (note.octave === 4 || note.octave === 5) sharpOctave = note.octave
+    playSingleNote(note)
+  })
+}
+for (const button of playButtons) {
+  listen(button, 'click', () => {
+    clearNoteHold()
+    reeds?.hush()
+    player.stop()
+    noteFeedbackText = ''
+    noteFeedbackWarn = false
+    if (playSound.checked) openSound()
+    player.start(scaleSteps(study.getState().model?.id, button.dataset.scale, activeScaleOctave()), playTempo.valueAsNumber)
+    render(study.getState())
+  })
+}
+listen(playStop, 'click', () => {
+  const hadHold = noteHoldTimer !== null
+  player.stop()
+  clearNoteHold()
+  reeds?.hush()
+  if (hadHold) {
+    if (study.getState().mechanismState.slide === 'pressed') study.setMechanism('slide', 'released')
+    study.selectBreath('none')
+  }
+  render(study.getState())
+})
 listen(playTempo, 'input', () => setText(node('play-tempo-value'), `♩ = ${playTempo.value}`))
-listen(playSound, 'change', () => { if (!playSound.checked) reeds?.hush() })
+listen(playSound, 'change', () => { if (!playSound.checked) { clearNoteHold(); reeds?.hush(); render(study.getState()) } })
 for (const button of gripButtons) {
   listen(button, 'click', () => study.selectGrip(button.dataset.grip))
 }
 listen(slideButton, 'click', () => {
+  clearNoteHold()
+  reeds?.hush()
   player.stop()
   study.setMechanism('slide', study.getState().mechanismState.slide === 'pressed' ? 'released' : 'pressed')
 })
 for (const button of categoryButtons) {
   listen(button, 'click', () => {
+    noteFeedbackText = ''
+    noteFeedbackWarn = false
+    clearNoteHold()
+    reeds?.hush()
     player.stop()
     study.selectCategory(button.dataset.category)
   })
@@ -387,6 +565,8 @@ for (const button of presetButtons) {
 }
 for (const [id, button] of Object.entries(breathButtons)) {
   listen(button, 'click', () => {
+    clearNoteHold()
+    reeds?.hush()
     player.stop()
     study.selectBreath(id)
   })
@@ -404,6 +584,8 @@ for (const button of handButtons) {
 listen(handOpenness, 'input', () => study.setHandOpenness(handOpenness.valueAsNumber))
 listen(handSpeed, 'input', () => study.setHandSpeed(handSpeed.valueAsNumber))
 listen(positions, 'change', () => {
+  clearNoteHold()
+  reeds?.hush()
   player.stop()
   study.selectPosition(positions.value || null)
 })
@@ -423,11 +605,29 @@ listen(document, 'click', event => {
   if (!event.target.closest('.header-menu')) for (const menu of menus) menu.open = false
 })
 listen(document, 'keydown', event => {
-  if (event.key !== 'Escape') return
-  const current = menus.find(menu => menu.open)
-  if (current) {
-    current.open = false
-    current.querySelector('summary').focus()
+  if (event.key === 'Escape') {
+    const current = menus.find(menu => menu.open)
+    if (current) {
+      current.open = false
+      current.querySelector('summary').focus()
+    }
+    return
+  }
+  if (event.repeat || event.defaultPrevented) return
+  if (manual?.isOpen || document.querySelector('dialog[open]')) return
+  if (event.target?.closest?.('textarea, select, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="button"])')) return
+  const parsed = parseNoteShortcut(event, activeNoteMode, sharpOctave)
+  if (!parsed) return
+  event.preventDefault()
+  activeNoteMode = parsed.mode
+  if (parsed.octave === 4 || parsed.octave === 5) sharpOctave = parsed.octave
+  if (parsed.note) {
+    playSingleNote(parsed.note)
+  } else {
+    noteFeedbackText = parsed.reason
+    noteFeedbackWarn = true
+    setText(learningLive, parsed.reason)
+    render(study.getState())
   }
 })
 listen(document.querySelector('.help-link'), 'click', () => { node('guide').open = true })
@@ -459,6 +659,7 @@ listen(document.querySelector('.brand'), 'click', event => {
 })
 listen(window, 'pagehide', event => {
   if (event.persisted) return
+  clearNoteHold()
   player.stop()
   audio?.close()
   study.dispose()
